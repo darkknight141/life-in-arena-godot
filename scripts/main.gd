@@ -5,12 +5,14 @@ const D := preload("res://scripts/data.gd")
 const BackgroundScript := preload("res://scripts/background.gd")
 const DynamicScript := preload("res://scripts/dynamic.gd")
 const UIScript := preload("res://scripts/ui.gd")
+const AudioScript := preload("res://scripts/audio.gd")
 
 # --- узлы ---
 var bg: Node2D
 var dyn: Node2D
 var cam: Camera2D
 var ui: CanvasLayer
+var audio: Node
 
 # --- состояние ---
 var state := "menu"          # menu | playing | victory
@@ -59,6 +61,9 @@ var shake_off := Vector2.ZERO
 
 # ============================================================ запуск
 func _ready() -> void:
+	audio = AudioScript.new()
+	add_child(audio)
+
 	bg = BackgroundScript.new()
 	bg.game = self
 	bg.z_index = -10
@@ -87,6 +92,11 @@ func _ready() -> void:
 
 func bounds() -> Dictionary:
 	return D.WORLDS[loc]
+
+
+func sfx(sname: String, pitch: float = 1.0) -> void:
+	if audio != null:
+		audio.play(sname, pitch)
 
 
 func _next_uid() -> int:
@@ -447,16 +457,19 @@ func try_hero_attack(target) -> void:
 		h.moving = false
 		damage_barrel(target, s.dmg)
 		add_slash(h.x + cx * (h.radius + 16.0), h.y + sy * (h.radius + 16.0), h.facing, 46.0, h.color)
+		sfx("swing")
 		return
 	if h.def.melee:
 		h.moving = false
 		damage_creep(target, s.dmg, {"lifesteal": true, "source": "hero", "from_hero": true})
 		add_slash(h.x + cx * (h.radius + 16.0), h.y + sy * (h.radius + 16.0), h.facing, 46.0, h.color)
+		sfx("swing")
 	else:
 		projectiles.append(make_homing_projectile(Vector2(h.x + cx * h.radius, h.y + sy * h.radius), target, {
 			"team": "hero", "dmg": s.dmg, "speed": 820.0 if h.def.id == "archer" else 680.0,
 			"ptype": "arrow" if h.def.id == "archer" else "orb", "color": h.color, "radius": 7.0, "lifesteal": true,
 		}))
+		sfx("shoot")
 
 
 func start_dash(ux: float, uy: float, opts: Dictionary) -> void:
@@ -578,6 +591,7 @@ func use_potion() -> void:
 	h.hp = min(h.max_hp, h.hp + heal)
 	add_float(h.x, h.y - 42.0, "+%d" % int(round(heal)), "#8ff09a", 18)
 	add_ring(h.x, h.y, 8.0, 80.0, 0.45, "#8ff09a")
+	sfx("potion")
 
 
 # ============================================================ способности: изучение
@@ -620,6 +634,7 @@ func learn_ability(slot: int) -> bool:
 		particles.append({"x": h.x + cos(a) * r, "y": h.y + sin(a) * r, "vx": cos(a) * randf_range(30.0, 90.0), "vy": -randf_range(50.0, 130.0), "life": randf_range(0.4, 0.7), "max_life": 0.7, "size": randf_range(4.0, 7.0), "color": "#ffe08a", "glow": true})
 	add_float(h.x, h.y - 46.0, "%s %d/%d" % [meta.name, rank + 1, max_rank], "#ffe08a", 15)
 	add_toast("Изучено: %s (ранг %d/%d)" % [meta.name, rank + 1, max_rank], "good", 1600)
+	sfx("buy")
 	return true
 
 
@@ -655,6 +670,7 @@ func cast_ability(slot: int) -> bool:
 	var lvl: int = h.ability_levels[slot]
 	if lvl <= 0:
 		var need: int = D.ability_rank_req(meta, 1)
+		sfx("error")
 		if h.level < need:
 			add_toast("«%s» откроется на %d уровне героя" % [meta.name, need], "bad", 1400)
 		else:
@@ -663,6 +679,7 @@ func cast_ability(slot: int) -> bool:
 	if h.cooldowns[slot] > 0.0:
 		return false
 	if h.mp < meta.cost:
+		sfx("error")
 		add_toast("Не хватает маны!", "bad", 900)
 		return false
 	var dir: Vector2 = aim_dir()
@@ -686,6 +703,21 @@ func cast_ability(slot: int) -> bool:
 		h.cast_anim = 0.35
 		if id != "arc_e":
 			h.facing = atan2(dir.y, dir.x)
+		match id:
+			"war_q", "war_w":
+				sfx("hit" if id == "war_q" else "cast")
+			"war_e", "arc_e":
+				sfx("dash")
+			"war_r":
+				sfx("roar")
+			"arc_q", "arc_w":
+				sfx("shoot")
+			"arc_r", "mag_q", "mag_r":
+				sfx("cast")
+			"mag_w":
+				sfx("nova")
+			"mag_e":
+				sfx("heal")
 	return ok
 
 
@@ -913,21 +945,25 @@ func buy_gear(id: String) -> bool:
 	if hero.is_empty() or hero.dead:
 		return false
 	if loc != "hideout":
+		sfx("error")
 		add_toast("Лавка работает только в Hideout!", "bad", 1400)
 		return false
 	var item: Dictionary = item_def(id)
 	if item.is_empty():
 		return false
 	if hero.gold < item.price:
+		sfx("error")
 		add_toast("Не хватает золота!", "bad", 1000)
 		return false
 	if id == "potion":
 		if hero.potions >= item.stack:
+			sfx("error")
 			add_toast("Максимум зелий (5)", "bad", 1100)
 			return false
 		hero.potions += 1
 	else:
 		if inv_full():
+			sfx("error")
 			add_toast("Инвентарь заполнен (6 слотов) — продай что-нибудь (ПКМ по предмету)", "bad", 1800)
 			return false
 		hero.inventory.append(id)
@@ -936,6 +972,7 @@ func buy_gear(id: String) -> bool:
 			hero.max_mp = before.max_mp
 			hero.mp = min(hero.max_mp, hero.mp + 45.0)
 	hero.gold -= item.price
+	sfx("buy")
 	return true
 
 
@@ -964,6 +1001,7 @@ func sell_gear(index: int) -> bool:
 	hero.stats = st
 	add_toast("Продано: %s (+%d золота)" % [item.name, refund], "good", 1600)
 	add_float(hero.x, hero.y - 44.0, "+%d золота" % refund, "#ffd86b", 15)
+	sfx("coin")
 	return true
 
 
@@ -1185,6 +1223,7 @@ func update_boss_abilities(c: Dictionary, dt: float) -> void:
 			c.speed *= 1.35
 			c.dmg *= 1.2
 			add_toast("%s впадает в ярость!" % c.name, "boss")
+			sfx("roar")
 			cam_shake = max(cam_shake, 8.0)
 			add_ring(c.x, c.y, 20.0, 160.0, 0.5, "#ff5a3c")
 		ab.slam -= dt
@@ -1196,6 +1235,7 @@ func update_boss_abilities(c: Dictionary, dt: float) -> void:
 					"kind": "telegraph", "x": hero.x, "y": hero.y, "r": 135.0, "time": 0.0, "duration": 0.9,
 					"tick": 0.0, "color": "#ff5a3c", "effect": "boss_slam", "source": c, "dmg": c.dmg * 1.1,
 				})
+				sfx("roar")
 		return
 
 	if c.type == "boss2":
@@ -1212,6 +1252,7 @@ func update_boss_abilities(c: Dictionary, dt: float) -> void:
 					"vx": cos(a) * sp, "vy": sin(a) * sp, "team": "enemy", "dmg": c.dmg * 0.62,
 					"radius": 9.0, "life": 2.6, "ptype": "poison", "color": "#8be07a",
 				}))
+			sfx("cast")
 			add_ring(c.x, c.y, 10.0, 70.0, 0.35, "#8be07a")
 		ab.summon -= dt
 		if ab.summon <= 0.0 and c.stun <= 0.0:
@@ -1252,6 +1293,7 @@ func update_boss_abilities(c: Dictionary, dt: float) -> void:
 				creeps.append(img)
 				add_ring(nx, ny, 8.0, 60.0, 0.4, "#ffd28a")
 			add_toast("Блейдмастер создаёт зеркальные копии!", "boss")
+			sfx("cast")
 		if c.whirl_time <= 0.0:
 			ab.whirl -= dt
 			if ab.whirl <= 0.0 and c.stun <= 0.0 and edge_dist(c, hero) < 460.0:
@@ -1259,6 +1301,7 @@ func update_boss_abilities(c: Dictionary, dt: float) -> void:
 				c.whirl_tick = 0.1
 				c.cast_anim = 0.5
 				add_toast("Блейдмастер: Вихрь клинков!", "bad")
+				sfx("roar")
 
 
 func separate_units() -> void:
@@ -1389,6 +1432,7 @@ func kill_creep(c) -> void:
 		var sp: float = randf_range(40.0, 260.0 if c.is_boss else 150.0)
 		particles.append({"x": c.x, "y": c.y, "vx": cos(a) * sp, "vy": sin(a) * sp, "life": randf_range(0.3, 0.7), "max_life": 0.7, "size": randf_range(3.0, 9.0 if c.is_boss else 6.0), "color": c.color, "glow": true})
 	add_ring(c.x, c.y, c.radius * 0.4, c.radius * (4.2 if c.is_boss else 2.2), 0.7 if c.is_boss else 0.35, c.color)
+	sfx("explode" if c.is_boss else "death")
 	if c.is_boss:
 		cam_shake = max(cam_shake, 14.0)
 		if boss == c:
@@ -1413,6 +1457,7 @@ func damage_barrel(br, amount: float) -> void:
 			var sp: float = randf_range(40.0, 190.0)
 			particles.append({"x": br.x, "y": br.y, "vx": cos(a) * sp, "vy": sin(a) * sp, "life": randf_range(0.3, 0.6), "max_life": 0.6, "size": randf_range(3.0, 7.0), "color": "#3a2a18" if i % 3 == 0 else "#a8793f"})
 		add_ring(br.x, br.y, 8.0, 46.0, 0.3, "#c99a5a")
+		sfx("hit")
 
 
 func damage_hero(amount: float, _source, opts: Dictionary = {}) -> void:
@@ -1423,6 +1468,7 @@ func damage_hero(amount: float, _source, opts: Dictionary = {}) -> void:
 	var dmg: float = max(1.0, amount * (1.0 - red) * hero.stats.get("dmg_taken", 1.0))
 	hero.hp -= dmg
 	hero.hit_flash = 0.14
+	sfx("hit")
 	if not opts.get("silent", false):
 		add_float(hero.x + randf_range(-10.0, 10.0), hero.y - hero.radius - 12.0, "-%d" % int(round(dmg)), "#ff6a55" if opts.get("heavy", false) else "#ff9a8a", 19 if opts.get("heavy", false) else 14)
 	if opts.get("heavy", false):
@@ -1456,6 +1502,7 @@ func hero_dies() -> void:
 	add_ring(h.x, h.y, 10.0, 120.0, 0.6, "#ff6b55")
 	if lost > 0:
 		add_toast("Потеряно %d золота" % lost, "bad", 1800)
+	sfx("death")
 
 
 func respawn_hero() -> void:
@@ -1474,6 +1521,7 @@ func respawn_hero() -> void:
 	h.facing = -PI / 2.0
 	add_ring(h.x, h.y, 150.0, 12.0, 0.5, "#8ff09a")
 	add_toast("Герой возрождён!", "good", 1600)
+	sfx("heal")
 	focus_cam(Vector2(h.x, h.y))
 
 
@@ -1501,6 +1549,7 @@ func level_up() -> void:
 		var r: float = randf_range(10.0, 40.0)
 		particles.append({"x": h.x + cos(a) * r, "y": h.y + sin(a) * r, "vx": cos(a) * randf_range(30.0, 90.0), "vy": -randf_range(60.0, 160.0), "life": randf_range(0.5, 0.9), "max_life": 0.9, "size": randf_range(4.0, 8.0), "color": "#ffe08a", "glow": true})
 	var msg: String = "Уровень %d! +1 очко умений" % h.level
+	sfx("levelup")
 	if h.level == 6:
 		msg += " — открыта ульта (R)!"
 	elif h.level == 12 or h.level == 18:
@@ -1633,6 +1682,7 @@ func explode(x: float, y: float, radius: float, dmg: float, opts: Dictionary = {
 	var color: String = opts.get("color", "#ff8a3c")
 	explode_visual(x, y, radius, color)
 	cam_shake = max(cam_shake, 7.0)
+	sfx("explode")
 	if opts.get("team", "hero") == "hero":
 		for c in creeps:
 			if c.dead:
@@ -1833,8 +1883,10 @@ func start_wave(n: int) -> void:
 
 	if is_boss_wave:
 		add_toast("Волна %d — БОСС: %s!" % [n, wave_def.name], "boss", 2600)
+		sfx("boss")
 	else:
 		add_toast("Волна %d: %s" % [n, wave_def.name], "big", 1800)
+		sfx("wave")
 
 
 func spawn_from_wave(entry: Dictionary) -> void:
@@ -1870,6 +1922,7 @@ func complete_wave() -> void:
 	boss_clear_timer = 0.0
 	var bonus: int = 25 + wave * 12
 	hero.gold += bonus
+	sfx("coin")
 	add_toast("Волна %d зачищена! +%d золота" % [wave, bonus], "good", 2000)
 	add_float(hero.x, hero.y - 52.0, "+%d золота" % bonus, "#ffd86b", 17)
 	if wave >= D.TOTAL_WAVES:
@@ -1924,6 +1977,7 @@ func victory() -> void:
 	state = "victory"
 	hero.attack_target = null
 	hero.move_target = null
+	sfx("victory")
 	ui.show_victory()
 
 

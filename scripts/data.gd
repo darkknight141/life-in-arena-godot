@@ -62,6 +62,21 @@ const ABILITIES := {
 		"desc": "Метеор: через секунду падает в точку курсора — большой урон и оглушение в области."},
 }
 
+const ABILITY_ICONS := {
+	"war_q": "res://icons/ab_war_q.svg",
+	"war_w": "res://icons/ab_war_w.svg",
+	"war_e": "res://icons/ab_war_e.svg",
+	"war_r": "res://icons/ab_war_r.svg",
+	"arc_q": "res://icons/ab_arc_q.svg",
+	"arc_w": "res://icons/ab_arc_w.svg",
+	"arc_e": "res://icons/ab_arc_e.svg",
+	"arc_r": "res://icons/ab_arc_r.svg",
+	"mag_q": "res://icons/ab_mag_q.svg",
+	"mag_w": "res://icons/ab_mag_w.svg",
+	"mag_e": "res://icons/ab_mag_e.svg",
+	"mag_r": "res://icons/ab_mag_r.svg",
+}
+
 const HEROES := {
 	"warrior": {
 		"id": "warrior", "name": "Воин", "role": "Танк · Ближний бой", "avatar": "В", "color": "#c9483a",

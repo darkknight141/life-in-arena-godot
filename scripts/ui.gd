@@ -6,6 +6,11 @@ const TEX_GOLD := preload("res://icons/gold.svg")
 const TEX_KILLS := preload("res://icons/kills.svg")
 const TEX_TIME := preload("res://icons/time.svg")
 const TEX_SHOP := preload("res://icons/shop.svg")
+const HERO_TEX := {
+	"warrior": preload("res://sprites/hero_warrior.svg"),
+	"archer": preload("res://sprites/hero_archer.svg"),
+	"mage": preload("res://sprites/hero_mage.svg"),
+}
 
 const C_GOLD := Color("#ffd86b")
 const C_CREAM := Color("#f4e6c4")
@@ -32,6 +37,7 @@ var toasts_box: VBoxContainer
 
 var avatar_panel: Panel
 var avatar_label: Label
+var avatar_tex: TextureRect
 var hero_name: Label
 var hero_level: Label
 var hp_bar: ProgressBar
@@ -73,6 +79,7 @@ var shop_price_labels: Array = []
 var shop_open_flag := false
 
 var pause_resume: Button
+var pause_sound: Button
 var pause_menu: Button
 
 var victory_stats: Label
@@ -86,7 +93,7 @@ var menu_settings: Control
 var fullscreen_btn: Button
 var volume_slider: HSlider
 var volume_label: Label
-var settings := {"fullscreen": false, "volume": 80.0}
+var settings := {"fullscreen": false, "volume": 80.0, "muted": false}
 
 var toasts: Array = []
 var _last := {}
@@ -153,7 +160,10 @@ func _button(parent: Control, text: String, pos: Vector2, sz: Vector2, fsize: in
 	b.add_theme_color_override("font_pressed_color", Color("#e6d5b0"))
 	b.add_theme_color_override("font_disabled_color", Color("#7d7462"))
 	if cb.is_valid():
-		b.pressed.connect(cb)
+		b.pressed.connect(func():
+			if game != null:
+				game.sfx("click")
+			cb.call())
 	parent.add_child(b)
 	return b
 
@@ -202,6 +212,7 @@ func setup(g) -> void:
 	_build_overlays()
 	_build_menu()
 	_apply_volume()
+	refresh_sound_label()
 
 
 func _build_hud() -> void:
@@ -250,6 +261,14 @@ func _build_hud() -> void:
 	avatar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_panel.add_child(avatar_panel)
 	avatar_label = _label(avatar_panel, "В", Vector2(0, 0), Vector2(56, 56), 28, Color("#fff8e7"), HORIZONTAL_ALIGNMENT_CENTER)
+	avatar_tex = TextureRect.new()
+	avatar_tex.position = Vector2(3, 3)
+	avatar_tex.size = Vector2(50, 50)
+	avatar_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	avatar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar_tex.visible = false
+	avatar_panel.add_child(avatar_tex)
 
 	hero_name = _label(hud_panel, "", Vector2(80, 5), Vector2(250, 21), 16, Color("#f6e3b4"))
 	hero_level = _label(hud_panel, "", Vector2(80, 25), Vector2(250, 16), 11, C_MUTED)
@@ -292,22 +311,12 @@ func _build_hud() -> void:
 		box.size = Vector2(68, 74)
 		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hud_panel.add_child(box)
-		var btn := Button.new()
+		var btn := AbilitySlot.new()
+		btn.game = game
+		btn.slot = i
 		btn.position = Vector2(0, 0)
 		btn.size = Vector2(68, 68)
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 11)
-		btn.add_theme_stylebox_override("normal", _sb(Color("#2a2016"), Color("#8a7044"), 2, 9, 4.0))
-		btn.add_theme_stylebox_override("hover", _sb(Color("#3b2e1e"), Color("#d9b66a"), 2, 9, 4.0))
-		btn.add_theme_stylebox_override("pressed", _sb(Color("#1c150e"), Color("#d9b66a"), 2, 9, 4.0))
-		btn.add_theme_stylebox_override("disabled", _sb(Color("#1d1813"), Color("#4b4030"), 2, 9, 4.0))
-		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		btn.add_theme_color_override("font_color", Color("#f8ecd2"))
-		btn.add_theme_color_override("font_hover_color", Color("#fff6e0"))
-		btn.add_theme_color_override("font_pressed_color", Color("#ffe3a1"))
-		btn.add_theme_constant_override("line_spacing", -2)
 		box.add_child(btn)
-		btn.pressed.connect(_on_ability_pressed.bind(i))
 		btn.mouse_entered.connect(_on_ability_hover.bind(i, true))
 		btn.mouse_exited.connect(_on_ability_hover.bind(i, false))
 		# оверлей кулдауна: затемнение + радиальный таймер + обратный отсчёт
@@ -574,8 +583,9 @@ func _build_overlays() -> void:
 	pc.mouse_filter = Control.MOUSE_FILTER_STOP
 	var ptitle := _label(pc, "ПАУЗА", Vector2(0, 12), Vector2(560, 56), 42, C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_label(pc, "Волна остановлена. Можно выдохнуть.", Vector2(0, 64), Vector2(560, 20), 14, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	pause_resume = _button(pc, "ПРОДОЛЖИТЬ  (Esc)", Vector2(70, 94), Vector2(230, 42), 16, _on_pause_resume)
-	pause_menu = _button(pc, "ВЫЙТИ В МЕНЮ", Vector2(310, 94), Vector2(180, 42), 14, _on_pause_menu, false)
+	pause_resume = _button(pc, "ПРОДОЛЖИТЬ (Esc)", Vector2(36, 94), Vector2(190, 42), 15, _on_pause_resume)
+	pause_sound = _button(pc, "ЗВУК: ВКЛ", Vector2(234, 94), Vector2(140, 42), 13, _on_sound_toggle, false)
+	pause_menu = _button(pc, "В МЕНЮ", Vector2(382, 94), Vector2(142, 42), 13, _on_pause_menu, false)
 	var controls := "ПКМ — идти / атаковать (в т.ч. бочки); держи ПКМ — герой идёт за курсором\n" \
 		+ "Q W E R — способности (летят в сторону курсора)\n" \
 		+ "+ на кнопке способности — вложить очко умений\n" \
@@ -679,9 +689,16 @@ func _build_menu() -> void:
 		var av := Panel.new()
 		av.custom_minimum_size = Vector2(48, 48)
 		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		av.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.15), Color("#c9a55e"), 2, 9, 0.0))
+		av.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.25), Color("#c9a55e"), 2, 9, 0.0))
 		head.add_child(av)
-		_label(av, def.avatar, Vector2(0, 0), Vector2(48, 48), 24, Color("#fff8e7"), HORIZONTAL_ALIGNMENT_CENTER)
+		var avtex := TextureRect.new()
+		avtex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		avtex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		avtex.position = Vector2(2, 2)
+		avtex.size = Vector2(44, 44)
+		avtex.texture = HERO_TEX.get(id, null)
+		avtex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		av.add_child(avtex)
 		var hv := VBoxContainer.new()
 		hv.add_theme_constant_override("separation", 0)
 		hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -806,19 +823,24 @@ func _load_settings() -> void:
 	if cf.load("user://settings.cfg") == OK:
 		settings.fullscreen = bool(cf.get_value("display", "fullscreen", false))
 		settings.volume = clampf(float(cf.get_value("audio", "volume", 80.0)), 0.0, 100.0)
+		settings.muted = bool(cf.get_value("audio", "muted", false))
 
 
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("display", "fullscreen", settings.fullscreen)
 	cf.set_value("audio", "volume", settings.volume)
+	cf.set_value("audio", "muted", settings.muted)
 	cf.save("user://settings.cfg")
 
 
 func _apply_volume() -> void:
 	var v: float = clampf(settings.volume / 100.0, 0.0, 1.0)
-	AudioServer.set_bus_mute(0, v <= 0.001)
+	var off: bool = v <= 0.001 or settings.muted
+	AudioServer.set_bus_mute(0, off)
 	AudioServer.set_bus_volume_db(0, linear_to_db(max(v, 0.001)))
+	if game != null and game.audio != null:
+		game.audio.enabled = not off
 
 
 func _apply_fullscreen() -> void:
@@ -854,6 +876,18 @@ func refresh_settings() -> void:
 
 func _on_pause_resume() -> void:
 	game.set_paused(false)
+
+
+func _on_sound_toggle() -> void:
+	settings.muted = not settings.muted
+	_apply_volume()
+	_save_settings()
+	refresh_sound_label()
+
+
+func refresh_sound_label() -> void:
+	if pause_sound != null:
+		pause_sound.text = "ЗВУК: ВЫКЛ" if settings.muted else "ЗВУК: ВКЛ"
 
 
 func _on_pause_menu() -> void:
@@ -943,7 +977,10 @@ func on_game_start() -> void:
 	_last = {}
 	var def: Dictionary = game.hero.def
 	avatar_label.text = def.avatar
-	avatar_panel.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.15), Color("#c9a55e"), 2, 9, 0.0))
+	avatar_panel.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.25), Color("#c9a55e"), 2, 9, 0.0))
+	avatar_label.visible = false
+	avatar_tex.visible = true
+	avatar_tex.texture = HERO_TEX.get(def.id, null)
 	hero_name.text = def.name
 	on_enter_hideout()
 
@@ -1126,53 +1163,13 @@ func refresh() -> void:
 			boss_bar.value = clampf(game.boss.hp / game.boss.max_hp, 0.0, 1.0)
 			boss_text.text = "%d / %d" % [int(max(0.0, game.boss.hp)), int(game.boss.max_hp)]
 
-		# --- способности ---
-		var keys2 := ["Q", "W", "E", "R"]
+		# --- способности (слоты рисуют себя сами: AbilitySlot + CdOverlay) ---
 		for i in range(4):
-			var meta: Dictionary = D.ABILITIES[h.def.abilities[i]]
-			var lv: int = h.ability_levels[i]
-			var max_rank: int = D.ability_max_rank(meta)
-			var cd: float = h.cooldowns[i]
 			var learnable: bool = game.can_learn(i)
-			var line2 := ""
-			if lv > 0:
-				line2 = meta.short
-			else:
-				var need: int = D.ability_rank_req(meta, 1)
-				line2 = ("%d ур." % need) if h.level < need else "не изуч."
-			var line3: String = "%d маны" % int(meta.cost)
-			var txt: String = "%s\n%s\n%s" % [keys2[i], line2, line3]
-			if lv > 0:
-				txt = "%s  р.%d\n%s\n%s" % [keys2[i], lv, line2, line3]
-			var btn: Button = ability_btns[i]
-			if btn.text != txt:
-				btn.text = txt
-			var unlearned: bool = lv <= 0
-			var no_mana: bool = lv > 0 and h.mp < meta.cost
-			var buff_on: bool = lv > 0 and ((h.def.id == "warrior" and i == 1 and h.buffs.warcry > 0.0) or (h.def.id == "warrior" and i == 3 and h.buffs.fury > 0.0) or (h.def.id == "archer" and i == 2 and h.buffs.arc_speed > 0.0))
-			var fcol := Color("#f8ecd2")
-			if unlearned:
-				fcol = Color(0.67, 0.63, 0.55, 0.85)
-			elif no_mana:
-				fcol = Color("#ff8b7a")
-			elif buff_on:
-				fcol = Color("#9ff0a4")
-			if btn.get_theme_color("font_color") != fcol:
-				btn.add_theme_color_override("font_color", fcol)
-			var border := Color("#8a7044")
-			if buff_on:
-				border = Color("#7fe08a")
-			elif no_mana:
-				border = Color("#404a5c")
-			elif unlearned:
-				border = Color("#4f4433")
-			if _last.get("border%d" % i) != border:
-				_last["border%d" % i] = border
-				btn.add_theme_stylebox_override("normal", _sb(Color("#2a2016") if not unlearned else Color("#1f1a14"), border, 2, 9, 4.0))
 			var plus: Button = ability_plus[i]
 			if plus.visible != learnable:
 				plus.visible = learnable
-		for i in range(4):
+			ability_btns[i].queue_redraw()
 			cd_overlays[i].queue_redraw()
 		_update_ability_tip()
 		var pot_txt := "F\nЗелье\nx%d" % h.potions
@@ -1244,6 +1241,10 @@ func _on_ability_hover(slot: int, entered: bool) -> void:
 		# не прячем подсказку, если курсор перешёл на кнопку «+» того же слота
 		if not ability_plus[slot].is_hovered() and not ability_btns[slot].is_hovered():
 			_hover_ability = -1
+	var slot_ctl = ability_btns[slot]
+	if slot_ctl is AbilitySlot:
+		slot_ctl.hovered = (_hover_ability == slot) or slot_ctl.is_hovered()
+		slot_ctl.queue_redraw()
 
 
 func _update_ability_tip() -> void:
@@ -1397,3 +1398,88 @@ class CdOverlay extends Control:
 		var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(font, Vector2(c.x - w * 0.5 + 1.0, c.y + fs * 0.35 + 1.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.85))
 		draw_string(font, Vector2(c.x - w * 0.5, c.y + fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#ffffff"))
+
+
+# ============================================================ слот способности (иконка + клавиша + мана + ранг)
+class AbilitySlot extends Control:
+	const D := preload("res://scripts/data.gd")
+	const TEX := {
+		"war_q": preload("res://icons/ab_war_q.svg"),
+		"war_w": preload("res://icons/ab_war_w.svg"),
+		"war_e": preload("res://icons/ab_war_e.svg"),
+		"war_r": preload("res://icons/ab_war_r.svg"),
+		"arc_q": preload("res://icons/ab_arc_q.svg"),
+		"arc_w": preload("res://icons/ab_arc_w.svg"),
+		"arc_e": preload("res://icons/ab_arc_e.svg"),
+		"arc_r": preload("res://icons/ab_arc_r.svg"),
+		"mag_q": preload("res://icons/ab_mag_q.svg"),
+		"mag_w": preload("res://icons/ab_mag_w.svg"),
+		"mag_e": preload("res://icons/ab_mag_e.svg"),
+		"mag_r": preload("res://icons/ab_mag_r.svg"),
+	}
+	var game
+	var slot := 0
+	var hovered := false
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if game != null and game.state == "playing" and not game.paused and not game.hero.is_empty():
+				game.cast_ability(slot)
+
+	func _draw() -> void:
+		if game == null or game.hero.is_empty():
+			return
+		var h: Dictionary = game.hero
+		var id: String = h.def.abilities[slot]
+		var meta: Dictionary = D.ABILITIES[id]
+		var lv: int = h.ability_levels[slot]
+		var unlearned: bool = lv <= 0
+		var no_mana: bool = lv > 0 and h.mp < meta.cost
+		var buff_on: bool = lv > 0 and ((h.def.id == "warrior" and slot == 1 and h.buffs.warcry > 0.0) or (h.def.id == "warrior" and slot == 3 and h.buffs.fury > 0.0) or (h.def.id == "archer" and slot == 2 and h.buffs.arc_speed > 0.0))
+		var sb := StyleBoxFlat.new()
+		var bg: Color = Color("#2a2016") if not unlearned else Color("#1f1a14")
+		if meta.get("ult", false) and not unlearned:
+			bg = Color("#36230f")
+		if hovered:
+			bg = bg.lightened(0.14)
+		sb.bg_color = bg
+		var border: Color = Color("#8a7044")
+		if unlearned:
+			border = Color("#4f4433")
+		if no_mana:
+			border = Color("#40506a")
+		if buff_on:
+			border = Color("#7fe08a")
+		if hovered:
+			border = Color("#e6c070")
+		sb.border_color = border
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(9)
+		draw_style_box(sb, Rect2(0, 0, 68, 68))
+		# иконка способности
+		var tex: Texture2D = TEX.get(id, null)
+		if tex != null:
+			var mod := Color.WHITE
+			if unlearned:
+				mod = Color(0.55, 0.5, 0.45, 0.5)
+			elif no_mana:
+				mod = Color(0.72, 0.78, 0.95, 0.9)
+			draw_texture_rect(tex, Rect2(17, 15, 36, 36), false, mod)
+		var font: Font = ThemeDB.fallback_font
+		# клавиша
+		draw_string(font, Vector2(6, 16), "QWER"[slot], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffd86b"))
+		# стоимость маны (справа снизу)
+		var cost_txt: String = str(int(meta.cost))
+		var cw: float = font.get_string_size(cost_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		draw_string(font, Vector2(62.0 - cw, 63), cost_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#ff8b7a") if no_mana else Color("#8fc0ff"))
+		# ранг или замок (слева снизу)
+		if lv > 0:
+			draw_string(font, Vector2(6, 63), "р.%d" % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#ffe08a"))
+		else:
+			var need: int = D.ability_rank_req(meta, 1)
+			var txt: String = ("%d ур." % need) if h.level < need else "не из."
+			draw_string(font, Vector2(6, 63), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#c0b499"))
