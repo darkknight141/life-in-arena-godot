@@ -178,15 +178,13 @@ func _draw_boss_bg(t: float) -> void:
 
 
 # ------------------------------------------------------------ бочки / выделение
-func _draw_sprite(tex: Texture2D, center: Vector2, sz: float, flip_h: bool = false, mod: Color = Color.WHITE) -> void:
+func _draw_sprite(tex: Texture2D, center: Vector2, sz: float, flip_h: bool = false, mod: Color = Color.WHITE, rot: float = 0.0, sc: float = 1.0) -> void:
 	if tex == null:
 		return
-	if flip_h:
-		draw_set_transform(center, 0.0, Vector2(-1.0, 1.0))
-		draw_texture_rect(tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, mod)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	else:
-		draw_texture_rect(tex, Rect2(center.x - sz * 0.5, center.y - sz * 0.5, sz, sz), false, mod)
+	var sx: float = (-sc if flip_h else sc)
+	draw_set_transform(center, rot, Vector2(sx, sc))
+	draw_texture_rect(tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, mod)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_barrels() -> void:
@@ -197,7 +195,8 @@ func _draw_barrels() -> void:
 		var c := Vector2(b.x + wob, b.y)
 		_circle(c + Vector2(3, 9), 23.0, Color(0, 0, 0, 0.35))
 		var mod := Color(1.8, 1.6, 1.35) if b.hit_flash > 0.0 else Color.WHITE
-		_draw_sprite(SPRITES["barrel"], c, b.radius * 2.75, false, mod)
+		var brot: float = sin(b.wobble * 20.0) * 0.10 * b.wobble
+		_draw_sprite(SPRITES["barrel"], c, b.radius * 2.75, false, mod, brot, 1.0)
 		if b.hp < b.max_hp:
 			var w := 40.0
 			var x0: float = b.x - w * 0.5
@@ -282,8 +281,20 @@ func _draw_creep(c: Dictionary, t: float) -> void:
 		mod = Color(1.9, 1.7, 1.55)
 	if c.is_image:
 		mod.a = 0.6
+	# анимация: бег — подпрыгивание и наклон, покой — «дыхание», атака — наклон вперёд и растяжение
+	var bob: float = sin(c.step * 2.0) * 1.8 if c.moving else sin(t * 2.0 + c.x * 0.01) * 0.8
+	var rot: float = sin(c.step) * 0.06 if c.moving else 0.0
+	var sc: float = 1.0
+	if c.is_boss:
+		sc += 0.02 * sin(t * 2.2 + c.x)
+	if c.attack_anim > 0.0:
+		var ka: float = 1.0 - c.attack_anim / 0.25
+		rot += 0.32 * sin(ka * PI)
+		sc += 0.07 * sin(ka * PI)
+	if c.whirl_time > 0.0:
+		rot += t * 9.0
 	if tex != null:
-		_draw_sprite(tex, p, sz, flip_h, mod)
+		_draw_sprite(tex, p + Vector2(0, bob), sz, flip_h, mod, rot, sc)
 	else:
 		_circle(p, r, Color("#fff3e0") if c.hit_flash > 0.0 else Color(c.color))
 		_ring_arc(p, r, Color(0.06, 0.04, 0.03, 0.85), 2.5, 32)
@@ -342,8 +353,19 @@ func _draw_hero(t: float) -> void:
 	var mod := Color.WHITE
 	if h.hit_flash > 0.0:
 		mod = Color(1.9, 1.7, 1.55)
+	# анимация: бег — подпрыгивание/наклон + пыль из-под ног, покой — лёгкое «дыхание»,
+	# атака — наклон вперёд с растяжением, каст — увеличение + свечение
+	var bob: float = sin(h.step * 2.0) * 2.2 if h.moving else sin(t * 2.4 + h.x * 0.01) * 1.0
+	var rot: float = sin(h.step) * 0.07 if h.moving else 0.0
+	var sc: float = 1.0
+	if h.attack_anim > 0.0:
+		var ka: float = 1.0 - h.attack_anim / 0.26
+		rot += 0.30 * sin(ka * PI)
+		sc += 0.06 * sin(ka * PI)
+	if h.cast_anim > 0.0:
+		sc += 0.08 * (h.cast_anim / 0.35)
 	if tex != null:
-		_draw_sprite(tex, p + Vector2(0, 1.0), sz, flip_h, mod)
+		_draw_sprite(tex, p + Vector2(0, 1.0 + bob), sz, flip_h, mod, rot, sc)
 	else:
 		_circle(p, r, Color("#ffe9e0") if h.hit_flash > 0.0 else col)
 		_ring_arc(p, r, Color("#f0d08a"), 3.0, 36)

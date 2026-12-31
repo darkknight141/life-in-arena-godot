@@ -422,6 +422,14 @@ func update_hero(dt: float) -> void:
 			h.facing = atan2(t2.y - h.y, t2.x - h.x)
 			try_hero_attack(t2)
 	h.moving = moving
+	# пыль из-под ног при беге
+	if moving and randf() < 10.0 * dt:
+		particles.append({
+			"x": h.x - cos(h.facing) * h.radius * 0.5 + randf_range(-5.0, 5.0),
+			"y": h.y + h.radius * 0.55 + randf_range(-3.0, 3.0),
+			"vx": -cos(h.facing) * randf_range(10.0, 28.0), "vy": -randf_range(8.0, 20.0),
+			"life": 0.32, "max_life": 0.32, "size": randf_range(2.5, 4.5), "color": "#b9a888",
+		})
 
 
 func try_hero_attack(target) -> void:
@@ -1064,6 +1072,13 @@ func create_creep(type_id: String, x: float, y: float, wave_num: int, gate: int,
 func update_creeps(dt: float) -> void:
 	for c in creeps:
 		update_creep(c, dt)
+		# тяжёлая поступь босса — пыль из-под ног
+		if c.moving and c.is_boss and not c.dead and randf() < 7.0 * dt:
+			particles.append({
+				"x": c.x + randf_range(-c.radius * 0.6, c.radius * 0.6),
+				"y": c.y + c.radius * 0.6, "vx": randf_range(-15.0, 15.0), "vy": -randf_range(6.0, 18.0),
+				"life": 0.4, "max_life": 0.4, "size": randf_range(3.5, 6.5), "color": "#a89880",
+			})
 
 
 func update_creep(c: Dictionary, dt: float) -> void:
