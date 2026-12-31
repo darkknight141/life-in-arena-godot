@@ -67,7 +67,9 @@ var time_label: Label
 var minimap_panel: Panel
 var minimap: Control
 var shop_panel: Panel
+var shop_list: VBoxContainer
 var shop_buttons: Array = []
+var shop_price_labels: Array = []
 var shop_open_flag := false
 
 var pause_resume: Button
@@ -115,9 +117,6 @@ func _panel(parent: Control, pos: Vector2, sz: Vector2, sb: StyleBoxFlat) -> Pan
 
 func _label(parent: Control, text: String, pos: Vector2, sz: Vector2, fsize: int, col: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT, wrap: bool = false) -> Label:
 	var l := Label.new()
-	l.text = text
-	l.position = pos
-	l.size = sz
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", fsize)
 	l.add_theme_color_override("font_color", col)
@@ -126,6 +125,9 @@ func _label(parent: Control, text: String, pos: Vector2, sz: Vector2, fsize: int
 	if wrap:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	l.text = text
+	l.position = pos
+	l.size = sz
 	parent.add_child(l)
 	return l
 
@@ -464,37 +466,52 @@ func _tex(path: String) -> Texture2D:
 
 
 func _build_shop() -> void:
-	shop_panel = _panel(root, Vector2(966, 152), Vector2(300, 362), _sb(Color(0.055, 0.045, 0.033, 0.96), Color("#6f5c3a"), 1, 10, 0.0))
+	# окно лавки: заголовок, список через VBox (без ручных координат — ничего не наползает),
+	# без кнопки «X» (закрытие: Esc / B / кнопка «ЛАВКА»), внизу — подсказка на всю ширину слева
+	shop_panel = _panel(root, Vector2(936, 66), Vector2(330, 434), _sb(Color(0.055, 0.045, 0.033, 0.97), Color("#6f5c3a"), 1, 10, 0.0))
 	shop_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var title := _label(shop_panel, "ЛАВКА АРЕНЫ", Vector2(12, 6), Vector2(200, 24), 15, Color("#f4d892"))
-	var close_b := _button(shop_panel, "X", Vector2(266, 6), Vector2(26, 24), 12, Callable(self, "close_shop"), false)
-	close_b.focus_mode = Control.FOCUS_NONE
-	close_b.tooltip_text = "Закрыть (Esc)"
-	var y0 := 32.0
+	_label(shop_panel, "ЛАВКА АРЕНЫ", Vector2(16, 9), Vector2(298, 24), 16, Color("#f4d892"))
+	_label(shop_panel, "закрыть: Esc или B", Vector2(150, 13), Vector2(164, 18), 10, C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	shop_list = VBoxContainer.new()
+	shop_list.position = Vector2(15, 54)
+	shop_list.size = Vector2(300, 350)
+	shop_list.add_theme_constant_override("separation", 4)
+	shop_panel.add_child(shop_list)
 	for g in D.GEAR:
 		var b := Button.new()
-		b.position = Vector2(8, y0)
-		b.size = Vector2(284, 34)
+		b.custom_minimum_size = Vector2(300, 40)
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text = true
-		b.add_theme_font_size_override("font_size", 11)
-		b.add_theme_stylebox_override("normal", _sb(Color(0.16, 0.13, 0.09, 0.8), Color(0.47, 0.38, 0.24, 0.5), 1, 6, 8.0))
-		b.add_theme_stylebox_override("hover", _sb(Color(0.24, 0.19, 0.12, 0.9), Color("#b08a4a"), 1, 6, 8.0))
-		b.add_theme_stylebox_override("pressed", _sb(Color(0.12, 0.1, 0.07, 0.9), Color("#b08a4a"), 1, 6, 8.0))
-		b.add_theme_stylebox_override("disabled", _sb(Color(0.11, 0.1, 0.085, 0.7), Color(0.3, 0.27, 0.2, 0.5), 1, 6, 8.0))
+		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_stylebox_override("normal", _sb(Color(0.16, 0.13, 0.09, 0.8), Color(0.47, 0.38, 0.24, 0.5), 1, 7, 8.0))
+		b.add_theme_stylebox_override("hover", _sb(Color(0.24, 0.19, 0.12, 0.9), Color("#b08a4a"), 1, 7, 8.0))
+		b.add_theme_stylebox_override("pressed", _sb(Color(0.12, 0.1, 0.07, 0.9), Color("#b08a4a"), 1, 7, 8.0))
+		b.add_theme_stylebox_override("disabled", _sb(Color(0.11, 0.1, 0.085, 0.7), Color(0.3, 0.27, 0.2, 0.5), 1, 7, 8.0))
 		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		b.add_theme_color_override("font_color", Color("#f5e8cd"))
 		b.add_theme_color_override("font_hover_color", Color("#fff3d6"))
-		b.add_theme_color_override("font_disabled_color", Color("#7d7462"))
+		b.add_theme_color_override("font_pressed_color", Color("#f0dcb0"))
+		b.add_theme_color_override("font_disabled_color", Color("#8a8070"))
 		b.tooltip_text = g.desc
 		b.icon = _tex(g.icon)
-		b.add_theme_constant_override("icon_max_width", 24)
+		b.add_theme_constant_override("icon_max_width", 26)
 		b.pressed.connect(_on_shop_item.bind(g.id))
-		shop_panel.add_child(b)
+		shop_list.add_child(b)
 		shop_buttons.append(b)
-		y0 += 38.0
-	var hint := _label(shop_panel, "Покупки применяются сразу · только в Hideout", Vector2(8, 340), Vector2(284, 16), 10, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+		# цена — справа в строке (отдельная метка поверх кнопки, клики пропускает)
+		var price_lbl := Label.new()
+		price_lbl.position = Vector2(186, 0)
+		price_lbl.size = Vector2(100, 40)
+		price_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		price_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		price_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		price_lbl.add_theme_font_size_override("font_size", 11)
+		price_lbl.add_theme_color_override("font_color", C_GOLD)
+		b.add_child(price_lbl)
+		shop_price_labels.append(price_lbl)
+	# нижняя подсказка — на всю ширину окна, по левому краю (как в Dota)
+	_label(shop_panel, "Покупки применяются сразу. Продажа предметов — ПКМ по слоту инвентаря (70% цены). Только в Hideout.", Vector2(16, 408), Vector2(298, 24), 10, C_DIM, HORIZONTAL_ALIGNMENT_LEFT, true)
 	shop_panel.visible = false
 
 
@@ -1192,15 +1209,18 @@ func refresh() -> void:
 		for i in range(D.GEAR.size()):
 			var g: Dictionary = D.GEAR[i]
 			var btn2: Button = shop_buttons[i]
+			var plbl: Label = shop_price_labels[i]
 			var n: int = game.gear_count(g.id)
-			var suffix := ""
+			var name_txt: String = " " + g.name
+			if btn2.text != name_txt:
+				btn2.text = name_txt
+			var price_txt: String = "%d з." % int(g.price)
 			if g.id == "potion":
-				suffix = "  [%d/5]" % n
+				price_txt += " [%d/5]" % n
 			elif n > 0:
-				suffix = "  [x%d]" % n
-			var item_txt: String = "%s — %d з.%s" % [g.name, int(g.price), suffix]
-			if btn2.text != item_txt:
-				btn2.text = item_txt
+				price_txt += "  x%d" % n
+			if plbl.text != price_txt:
+				plbl.text = price_txt
 			var dis: bool = h.gold < g.price or h.dead or game.loc != "hideout"
 			if g.id == "potion" and n >= g.stack:
 				dis = true
@@ -1208,6 +1228,10 @@ func refresh() -> void:
 				dis = true
 			if btn2.disabled != dis:
 				btn2.disabled = dis
+			var pcol: Color = Color("#7d7462") if dis else C_GOLD
+			if _last.get("shopcol%d" % i) != pcol:
+				_last["shopcol%d" % i] = pcol
+				plbl.add_theme_color_override("font_color", pcol)
 
 		# --- миникарта ---
 		minimap.queue_redraw()

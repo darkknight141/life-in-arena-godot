@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- посох -->
+  <line x1="76" y1="88" x2="82" y2="36" stroke="#6b4424" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="82" cy="29" r="12" fill="#6fb6ff" opacity="0.35"/>
+  <circle cx="82" cy="29" r="8" fill="#6fb6ff" stroke="#16355c" stroke-width="2.2"/>
+  <circle cx="79.5" cy="26.5" r="3" fill="#d6f0ff"/>
+  <!-- мантия -->
+  <path d="M31 52 Q48 44 65 52 L72 86 Q48 92 24 86 Z" fill="#3f74b0" stroke="#122642" stroke-width="3"/>
+  <path d="M24 86 Q48 92 72 86 L70 79 Q48 85 26 79 Z" fill="#2a4f7c" stroke="#122642" stroke-width="2"/>
+  <!-- ожерелье -->
+  <circle cx="40" cy="57" r="2.2" fill="#8fd8ff"/>
+  <circle cx="48" cy="60" r="2.6" fill="#8fd8ff"/>
+  <circle cx="56" cy="57" r="2.2" fill="#8fd8ff"/>
+  <!-- капюшон -->
+  <circle cx="48" cy="33" r="16" fill="#356599" stroke="#122642" stroke-width="3"/>
+  <ellipse cx="48" cy="36" rx="10.5" ry="10.5" fill="#0d1826"/>
+  <ellipse cx="43.5" cy="36" rx="2.6" ry="3.4" fill="#8fd8ff"/>
+  <ellipse cx="52.5" cy="36" rx="2.6" ry="3.4" fill="#8fd8ff"/>
+  <!-- перья на капюшоне -->
+  <path d="M34 24 Q24 14 20 4 Q30 8 38 20 Z" fill="#e07a3c" stroke="#5a2a10" stroke-width="2"/>
+  <path d="M62 24 Q72 14 76 4 Q66 8 58 20 Z" fill="#e07a3c" stroke="#5a2a10" stroke-width="2"/>
+  <!-- змеиный узор на поясе -->
+  <path d="M30 70 Q39 64 48 70 Q57 76 66 70" fill="none" stroke="#8fd8ff" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

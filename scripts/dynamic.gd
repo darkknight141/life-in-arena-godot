@@ -2,6 +2,21 @@ extends Node2D
 ## Динамическая отрисовка: юниты, снаряды, зоны, эффекты, огонь в Hideout.
 
 const D := preload("res://scripts/data.gd")
+const SPRITES := {
+	"warrior": preload("res://sprites/hero_warrior.svg"),
+	"archer": preload("res://sprites/hero_archer.svg"),
+	"mage": preload("res://sprites/hero_mage.svg"),
+	"melee": preload("res://sprites/creep_melee.svg"),
+	"ranged": preload("res://sprites/creep_ranged.svg"),
+	"fast": preload("res://sprites/creep_fast.svg"),
+	"brute": preload("res://sprites/creep_brute.svg"),
+	"shaman": preload("res://sprites/creep_shaman.svg"),
+	"assassin": preload("res://sprites/creep_assassin.svg"),
+	"boss1": preload("res://sprites/boss_brute.svg"),
+	"boss2": preload("res://sprites/boss_queen.svg"),
+	"boss3": preload("res://sprites/boss_blademaster.svg"),
+	"barrel": preload("res://sprites/barrel.svg"),
+}
 
 var game
 var _font: Font
@@ -163,6 +178,17 @@ func _draw_boss_bg(t: float) -> void:
 
 
 # ------------------------------------------------------------ бочки / выделение
+func _draw_sprite(tex: Texture2D, center: Vector2, sz: float, flip_h: bool = false, mod: Color = Color.WHITE) -> void:
+	if tex == null:
+		return
+	if flip_h:
+		draw_set_transform(center, 0.0, Vector2(-1.0, 1.0))
+		draw_texture_rect(tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, mod)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		draw_texture_rect(tex, Rect2(center.x - sz * 0.5, center.y - sz * 0.5, sz, sz), false, mod)
+
+
 func _draw_barrels() -> void:
 	for b in game.barrels:
 		if b.dead:
@@ -170,13 +196,8 @@ func _draw_barrels() -> void:
 		var wob: float = sin(b.wobble * 22.0) * 3.0 * b.wobble if b.wobble > 0.0 else 0.0
 		var c := Vector2(b.x + wob, b.y)
 		_circle(c + Vector2(3, 9), 23.0, Color(0, 0, 0, 0.35))
-		var col := Color("#ffe0b0") if b.hit_flash > 0.0 else Color("#8a5a2c")
-		_circle(c, 23.0, col)
-		_circle(c + Vector2(-7, -7), 13.0, Color("#c08a4a") if b.hit_flash <= 0.0 else Color("#fff0d8"))
-		_ring_arc(c, 23.0, Color("#3a2412"), 3.0, 32)
-		_ring_arc(c, 16.0, Color("#2f1d0e"), 2.5, 28)
-		draw_line(c + Vector2(-15, -5), c + Vector2(15, 5), Color("#2f1d0e"), 2.5, true)
-		draw_line(c + Vector2(-15, 5), c + Vector2(15, -5), Color("#2f1d0e"), 2.5, true)
+		var mod := Color(1.8, 1.6, 1.35) if b.hit_flash > 0.0 else Color.WHITE
+		_draw_sprite(SPRITES["barrel"], c, b.radius * 2.75, false, mod)
 		if b.hp < b.max_hp:
 			var w := 40.0
 			var x0: float = b.x - w * 0.5
@@ -229,7 +250,6 @@ func _draw_creep(c: Dictionary, t: float) -> void:
 	if c.dead:
 		return
 	var r: float = c.radius
-	var col: Color = Color(c.color)
 	var pos := Vector2(c.x, c.y)
 	if c.is_boss:
 		var pulse: float = 0.5 + 0.3 * sin(t * 4.0 + c.x)
@@ -241,49 +261,32 @@ func _draw_creep(c: Dictionary, t: float) -> void:
 				var a: float = t * 14.0 + i * TAU / 3.0
 				_ring_arc(pos, 62.0 + i * 16.0, Color(1.0, 0.82, 0.5, 0.8), 4.0, 12)
 	# тень
-	_circle(pos + Vector2(3, r * 0.55), r * 0.95, Color(0, 0, 0, 0.3))
+	_circle(pos + Vector2(3, r * 0.6), r * 0.95, Color(0, 0, 0, 0.32))
+	# замедление
+	if c.slow_time > 0.0:
+		_circle(pos, r + 5.0, Color(0.55, 0.82, 1.0, 0.16))
+		_ring_arc(pos, r + 6.0, Color(0.55, 0.82, 1.0, 0.75), 3.0, 32)
 	# замах — смещение
 	var off := Vector2.ZERO
 	if c.attack_anim > 0.0:
 		var k: float = sin((1.0 - c.attack_anim / 0.25) * PI)
 		off = Vector2(cos(c.facing), sin(c.facing)) * k * 7.0
-	# замедление
-	if c.slow_time > 0.0:
-		_circle(pos, r + 5.0, Color(0.55, 0.82, 1.0, 0.16))
-		_ring_arc(pos, r + 6.0, Color(0.55, 0.82, 1.0, 0.75), 3.0, 32)
 	var p: Vector2 = pos + off
-	var body: Color = Color("#fff3e0") if c.hit_flash > 0.0 else col
+	# спрайт (для иллюзий Блейдмастера — его же спрайт, полупрозрачный)
+	var sprite_key: String = c.get("sprite", c.type)
+	var tex: Texture2D = SPRITES.get(sprite_key, null)
+	var sz: float = r * (3.35 if c.is_boss else 3.05)
+	var flip_h: bool = cos(c.facing) < -0.05
+	var mod := Color.WHITE
+	if c.hit_flash > 0.0:
+		mod = Color(1.9, 1.7, 1.55)
 	if c.is_image:
-		body.a = 0.72
-	_circle(p, r, body)
-	if c.is_boss:
-		_ring_arc(p, r, Color("#f0c27a"), 4.0, 40)
+		mod.a = 0.6
+	if tex != null:
+		_draw_sprite(tex, p, sz, flip_h, mod)
 	else:
+		_circle(p, r, Color("#fff3e0") if c.hit_flash > 0.0 else Color(c.color))
 		_ring_arc(p, r, Color(0.06, 0.04, 0.03, 0.85), 2.5, 32)
-	# глаза
-	var fx: float = cos(c.facing)
-	var fy: float = sin(c.facing)
-	var px: float = -fy
-	var py: float = fx
-	var eye_col := Color(1.0, 0.96, 0.86, 0.92)
-	_circle(p + Vector2(fx * r * 0.45 + px * r * 0.28, fy * r * 0.45 + py * r * 0.28), max(2.0, r * 0.13), eye_col)
-	_circle(p + Vector2(fx * r * 0.45 - px * r * 0.28, fy * r * 0.45 - py * r * 0.28), max(2.0, r * 0.13), eye_col)
-	# оружие
-	if c.ranged:
-		_ring_arc(p + Vector2(fx * r * 1.05, fy * r * 1.05), r * 0.6, Color("#d8ffb0") if c.is_boss else Color("#e7c68a"), 4.0 if c.is_boss else 2.5, 14)
-	else:
-		var ln: float = r * 1.35 if c.is_boss else r * 0.95
-		var sx: float = p.x + fx * r * 0.9 + px * r * 0.55
-		var sy: float = p.y + fy * r * 0.9 + py * r * 0.55
-		var ang: float = c.facing + (-0.9 * (c.attack_anim / 0.25) if c.attack_anim > 0.0 else -0.35)
-		draw_line(Vector2(sx, sy), Vector2(sx + cos(ang) * ln, sy + sin(ang) * ln), Color("#ffe2a8") if c.is_boss else Color("#cfd3d8"), 6.0 if c.is_boss else 3.5, true)
-	# корона босса
-	if c.is_boss:
-		var cy: float = p.y - r - 8.0
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(p.x - 14, cy + 10), Vector2(p.x - 16, cy - 4), Vector2(p.x - 7, cy + 3), Vector2(p.x, cy - 8),
-			Vector2(p.x + 7, cy + 3), Vector2(p.x + 16, cy - 4), Vector2(p.x + 14, cy + 10),
-		]), Color("#ffd86b"))
 	# оглушение
 	if c.stun > 0.0:
 		for i in range(3):
@@ -332,34 +335,19 @@ func _draw_hero(t: float) -> void:
 		var k: float = sin((1.0 - h.attack_anim / 0.26) * PI)
 		off = Vector2(fx, fy) * k * 8.0
 	var p: Vector2 = pos + off
-	var body: Color = Color("#ffe9e0") if h.hit_flash > 0.0 else col
-	_circle(p, r, body)
-	_ring_arc(p, r, Color("#f0d08a"), 3.0, 36)
-	# буква-аватар
-	_txt(p + Vector2(0, 1.0), h.avatar, int(r * 1.05), Color("#fff6e0"), false)
-	# оружие
-	if h.def.id == "warrior":
-		var shp := p + Vector2(px * r * 0.95 - fx * r * 0.1, py * r * 0.95 - fy * r * 0.1)
-		_circle(shp, r * 0.52, Color("#8f959e"))
-		_ring_arc(shp, r * 0.52, Color("#f0d08a"), 2.5, 24)
-		var ang: float = h.facing + (-1.0 * (h.attack_anim / 0.26) if h.attack_anim > 0.0 else 0.45)
-		var sx: float = p.x - px * r * 0.9 + fx * r * 0.2
-		var sy: float = p.y - py * r * 0.9 + fy * r * 0.2
-		draw_line(Vector2(sx, sy), Vector2(sx + cos(ang) * r * 1.5, sy + sin(ang) * r * 1.5), Color("#e8edf2"), 5.0, true)
-	elif h.def.id == "archer":
-		var bp := p + Vector2(fx * r * 0.95, fy * r * 0.95)
-		draw_arc(bp, r * 0.78, h.facing - 1.05, h.facing + 1.05, 16, Color("#d8b06a"), 4.0, true)
-		if h.attack_anim > 0.0:
-			draw_line(bp - Vector2(fx, fy) * r * 0.4, bp + Vector2(fx, fy) * r * 1.0, Color("#ffe6a0"), 2.5, true)
+	# спрайт героя (войн / лучник / маг); отзеркаливаем по направлению взгляда
+	var tex: Texture2D = SPRITES.get(h.def.id, null)
+	var sz: float = r * 3.45
+	var flip_h: bool = fx < -0.05
+	var mod := Color.WHITE
+	if h.hit_flash > 0.0:
+		mod = Color(1.9, 1.7, 1.55)
+	if tex != null:
+		_draw_sprite(tex, p + Vector2(0, 1.0), sz, flip_h, mod)
 	else:
-		var sxp: float = p.x + px * r * 1.05 + fx * r * 0.25
-		var syp: float = p.y + py * r * 1.05 + fy * r * 0.25
-		var tx: float = sxp + fx * r * 0.7 + px * r * 0.25
-		var ty: float = syp + fy * r * 0.7 + py * r * 0.25
-		draw_line(Vector2(sxp, syp), Vector2(tx, ty), Color("#8a5a2e"), 4.5, true)
-		var pulse: float = 0.85 + 0.15 * sin(t * 6.0)
-		_circle(Vector2(tx, ty), r * 0.55 * pulse, Color(1.0, 0.72, 0.35, 0.6))
-		_circle(Vector2(tx, ty), r * 0.3 * pulse, Color(1.0, 0.95, 0.8, 0.95))
+		_circle(p, r, Color("#ffe9e0") if h.hit_flash > 0.0 else col)
+		_ring_arc(p, r, Color("#f0d08a"), 3.0, 36)
+		_txt(p + Vector2(0, 1.0), h.avatar, int(r * 1.05), Color("#fff6e0"), false)
 	if h.cast_anim > 0.0:
 		var ck: float = h.cast_anim / 0.35
 		_circle(p + Vector2(fx, fy) * r, r * 1.6 * ck, Color(1.0, 0.9, 0.6, 0.45))

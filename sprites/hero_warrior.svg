@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- сапоги -->
+  <ellipse cx="36" cy="85" rx="10" ry="6" fill="#5a3a1c" stroke="#241a12" stroke-width="2.5"/>
+  <ellipse cx="60" cy="85" rx="10" ry="6" fill="#5a3a1c" stroke="#241a12" stroke-width="2.5"/>
+  <!-- плащ сзади -->
+  <path d="M24 52 Q48 40 72 52 L78 86 Q48 92 18 86 Z" fill="#7a2a22" stroke="#3a1410" stroke-width="2.5"/>
+  <!-- тело (красная туника) -->
+  <path d="M27 50 Q48 42 69 50 L72 82 Q48 88 24 82 Z" fill="#c9483a" stroke="#3a1410" stroke-width="3"/>
+  <!-- ремень -->
+  <rect x="26" y="68" width="44" height="8" rx="3" fill="#6b4424" stroke="#241a12" stroke-width="2"/>
+  <rect x="43" y="67" width="10" height="10" rx="2" fill="#ffd86b" stroke="#5a3a0c" stroke-width="2"/>
+  <!-- наплечники -->
+  <circle cx="23" cy="53" r="10" fill="#b0b8c2" stroke="#3a3f46" stroke-width="2.5"/>
+  <circle cx="73" cy="53" r="10" fill="#b0b8c2" stroke="#3a3f46" stroke-width="2.5"/>
+  <!-- щит слева -->
+  <circle cx="17" cy="66" r="13" fill="#8f959e" stroke="#f0d08a" stroke-width="3.5"/>
+  <circle cx="17" cy="66" r="6.5" fill="none" stroke="#5a6068" stroke-width="2.5"/>
+  <circle cx="17" cy="66" r="2.5" fill="#e0a32e"/>
+  <!-- меч справа -->
+  <line x1="77" y1="60" x2="91" y2="30" stroke="#e8edf2" stroke-width="6" stroke-linecap="round"/>
+  <polygon points="92,24 95,33 88,32" fill="#ffffff" stroke="#9aa3ad" stroke-width="1.5"/>
+  <line x1="72" y1="57" x2="84" y2="65" stroke="#f0d08a" stroke-width="4" stroke-linecap="round"/>
+  <line x1="76" y1="61" x2="70" y2="69" stroke="#6b4424" stroke-width="4" stroke-linecap="round"/>
+  <!-- голова -->
+  <circle cx="48" cy="34" r="15" fill="#f0c8a0" stroke="#3a2412" stroke-width="2.5"/>
+  <!-- глаза -->
+  <line x1="40" y1="33" x2="46" y2="35" stroke="#2a1a10" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="56" y1="33" x2="50" y2="35" stroke="#2a1a10" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="43" cy="38" r="2.2" fill="#241a12"/>
+  <circle cx="53" cy="38" r="2.2" fill="#241a12"/>
+  <line x1="43" y1="45" x2="53" y2="45" stroke="#7a4a2a" stroke-width="2" stroke-linecap="round"/>
+  <!-- шлем -->
+  <path d="M32 32 A16 16 0 0 1 64 32 L64 36 Q48 30 32 36 Z" fill="#c9d2dc" stroke="#3a3f46" stroke-width="2.5"/>
+  <rect x="45" y="24" width="6" height="16" rx="2" fill="#a9b2bc" stroke="#3a3f46" stroke-width="2"/>
+  <!-- плюмаж -->
+  <path d="M46 16 Q44 4 58 4 Q52 8 54 16 Z" fill="#e0503c" stroke="#5a1810" stroke-width="2"/>
+</svg>

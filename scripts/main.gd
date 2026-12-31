@@ -1037,7 +1037,7 @@ func create_creep(type_id: String, x: float, y: float, wave_num: int, gate: int,
 		gold = int(round(def.gold * D.wave_gold_mul(wave_num)))
 		xp = round(def.xp * D.wave_xp_mul(wave_num))
 	var c := {
-		"kind": "boss" if is_boss else "creep", "uid": _next_uid(), "type": type_id,
+		"kind": "boss" if is_boss else "creep", "uid": _next_uid(), "type": type_id, "sprite": custom.get("sprite", type_id),
 		"name": def.name, "color": def.color, "x": x, "y": y, "radius": def.radius, "facing": 0.0,
 		"max_hp": hp, "hp": hp, "dmg": dmg, "gold": gold, "xp": xp,
 		"speed": def.speed, "ranged": def.get("ranged", false), "range": def.range, "interval": def.interval,
@@ -1229,7 +1229,7 @@ func update_boss_abilities(c: Dictionary, dt: float) -> void:
 				var a: float = randf() * TAU
 				var nx: float = clampf(c.x + cos(a) * 90.0, wall2 + 40.0, w2.w - wall2 - 40.0)
 				var ny: float = clampf(c.y + sin(a) * 90.0, wall2 + 40.0, w2.h - wall2 - 40.0)
-				var img: Dictionary = create_creep("melee", nx, ny, c.wave, c.gate, {"hp": c.max_hp * 0.18, "dmg": c.dmg * 0.38, "is_image": true, "name": "Иллюзия", "color": "#e6a85a"})
+				var img: Dictionary = create_creep("melee", nx, ny, c.wave, c.gate, {"hp": c.max_hp * 0.18, "dmg": c.dmg * 0.38, "is_image": true, "name": "Иллюзия", "color": "#e6a85a", "sprite": "boss3"})
 				img.radius = c.radius * 0.9
 				img.speed = c.speed * 0.88
 				img.interval = 0.8
