@@ -176,6 +176,18 @@ func setup(g) -> void:
 	add_child(root)
 	inv_menu = PopupMenu.new()
 	inv_menu.id_pressed.connect(_on_inv_menu_id)
+	# компактное контекстное меню (как в Dota 2), а не огромное дефолтное
+	inv_menu.add_theme_font_size_override("font_size", 12)
+	inv_menu.add_theme_constant_override("v_separation", 2)
+	inv_menu.add_theme_constant_override("h_separation", 4)
+	inv_menu.add_theme_constant_override("item_start_padding", 6)
+	inv_menu.add_theme_constant_override("item_end_padding", 6)
+	inv_menu.add_theme_stylebox_override("panel", _sb(Color(0.07, 0.06, 0.045, 0.98), Color("#8a7044"), 1, 5, 4.0))
+	inv_menu.add_theme_stylebox_override("hover", _sb(Color(0.24, 0.19, 0.12, 0.95), Color("#c99a5a"), 1, 4, 2.0))
+	inv_menu.add_theme_color_override("font_color", Color("#f0e4c8"))
+	inv_menu.add_theme_color_override("font_hover_color", Color("#fff3d6"))
+	inv_menu.add_theme_color_override("font_disabled_color", Color("#8a7f6a"))
+	inv_menu.add_theme_color_override("font_separator_color", Color("#8a7f6a"))
 	add_child(inv_menu)
 	_build_hud()
 	_build_shop()
@@ -220,8 +232,8 @@ func _build_hud() -> void:
 	toasts_box.add_theme_constant_override("separation", 4)
 	hud.add_child(toasts_box)
 
-	# --- нижний HUD (в духе Dota 2) ---
-	var hud_panel := _panel(hud, Vector2(270, 594), Vector2(740, 114), _sb(Color(0.055, 0.045, 0.033, 0.95), Color("#6f5c3a"), 1, 12, 0.0))
+	# --- нижний HUD (в духе Dota 2): герой + способности + инвентарь ---
+	var hud_panel := _panel(hud, Vector2(252, 594), Vector2(876, 114), _sb(Color(0.055, 0.045, 0.033, 0.95), Color("#6f5c3a"), 1, 12, 0.0))
 	hud_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	avatar_panel = Panel.new()
@@ -266,7 +278,7 @@ func _build_hud() -> void:
 	# слоты способностей
 	var keys := ["Q", "W", "E", "R"]
 	for i in range(4):
-		var x0: float = 356.0 + i * 74.0
+		var x0: float = 356.0 + i * 72.0
 		var box := Control.new()
 		box.position = Vector2(x0, 22)
 		box.size = Vector2(68, 74)
@@ -317,7 +329,7 @@ func _build_hud() -> void:
 		ability_plus.append(plus)
 
 	potion_btn = Button.new()
-	potion_btn.position = Vector2(668, 22)
+	potion_btn.position = Vector2(652, 22)
 	potion_btn.size = Vector2(60, 68)
 	potion_btn.focus_mode = Control.FOCUS_NONE
 	potion_btn.add_theme_font_size_override("font_size", 10)
@@ -340,12 +352,19 @@ func _build_hud() -> void:
 	kills_label = _res_label(hud, TEX_KILLS, Vector2(1138, 634), "Убито: 0", C_CREAM, 13)
 	time_label = _res_label(hud, TEX_TIME, Vector2(1138, 664), "Время: 0:00", C_CREAM, 13)
 
-	# --- инвентарь: 6 слотов (как в Dota 2) ---
-	inv_panel = _panel(hud, Vector2(1002, 518), Vector2(264, 48), _sb(Color(0.055, 0.045, 0.033, 0.9), Color("#6f5c3a"), 1, 9, 0.0))
+	# --- инвентарь: 6 слотов, 2 ряда по 3 — справа от способностей, внутри нижнего HUD ---
+	var inv_sep := ColorRect.new()
+	inv_sep.position = Vector2(722, 12)
+	inv_sep.size = Vector2(1, 90)
+	inv_sep.color = Color(0.7, 0.59, 0.37, 0.35)
+	inv_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_panel.add_child(inv_sep)
 	for i in range(D.INVENTORY_SLOTS):
+		var col: int = i % 3
+		var row: int = i / 3
 		var sl := Button.new()
-		sl.position = Vector2(8 + i * 42, 5)
-		sl.size = Vector2(38, 38)
+		sl.position = Vector2(736 + col * 40, 19 + row * 40)
+		sl.size = Vector2(36, 36)
 		sl.focus_mode = Control.FOCUS_NONE
 		sl.expand_icon = true
 		sl.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -356,7 +375,7 @@ func _build_hud() -> void:
 		sl.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		sl.tooltip_text = "Пустой слот"
 		sl.gui_input.connect(_on_inv_slot_input.bind(i))
-		inv_panel.add_child(sl)
+		hud_panel.add_child(sl)
 		inv_slots.append(sl)
 
 	# --- миникарта слева снизу ---
