@@ -2080,6 +2080,16 @@ func _smoke_test() -> void:
 	await get_tree().process_frame
 	start_game("warrior")
 	await get_tree().process_frame
+	assert(audio != null and audio.music_stream != null and audio.music_player != null, "эмбиент меню сгенерирован")
+	var md: PackedByteArray = audio.music_stream.data
+	var mcount: int = md.size() / 2
+	var sum_sq := 0.0
+	for i in range(0, mcount, 7):
+		var mv: float = float(md.decode_s16(i * 2)) / 32000.0
+		sum_sq += mv * mv
+	var rms: float = sqrt(sum_sq / float(max(1, mcount / 7)))
+	assert(rms > 0.02 and rms < 0.6, "эмбиент не тишина (rms=%.3f)" % rms)
+	print("music rms=%.3f" % rms)
 	assert(state == "playing" and loc == "hideout", "start в Hideout")
 	assert(hero.gold == D.START_GOLD, "стартовое золото")
 	assert(can_learn(0) and can_learn(1) and can_learn(2) and not can_learn(3), "на 1 уровне доступны только базовые")

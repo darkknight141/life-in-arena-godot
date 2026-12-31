@@ -645,7 +645,7 @@ func _build_menu() -> void:
 	_button(menu_main, "ИГРАТЬ", Vector2(500, 330), Vector2(280, 58), 24, _on_menu_play)
 	_button(menu_main, "НАСТРОЙКИ", Vector2(500, 404), Vector2(280, 52), 20, _on_menu_settings)
 	_button(menu_main, "ВЫХОД", Vector2(500, 470), Vector2(280, 52), 20, _on_menu_quit, false)
-	_label(menu_main, "v0.5 · Godot 4.8", Vector2(0, 676), Vector2(1280, 20), 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(menu_main, "v0.8 · Godot 4.8", Vector2(0, 676), Vector2(1280, 20), 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# ================= выбор героя =================
 	menu_select = Control.new()
@@ -789,6 +789,9 @@ func refresh_menu() -> void:
 
 # ------------------------------------------------------------ страницы меню и настройки
 func _show_menu_page(page: String) -> void:
+	# на вебе звук просыпается только после первого клика — повторный запуск музыки безопасен
+	if game != null and game.audio != null and menu_overlay.visible:
+		game.audio.start_music()
 	menu_main.visible = page == "main"
 	menu_select.visible = page == "select"
 	menu_settings.visible = page == "settings"
@@ -840,7 +843,7 @@ func _apply_volume() -> void:
 	AudioServer.set_bus_mute(0, off)
 	AudioServer.set_bus_volume_db(0, linear_to_db(max(v, 0.001)))
 	if game != null and game.audio != null:
-		game.audio.enabled = not off
+		game.audio.set_enabled(not off)
 
 
 func _apply_fullscreen() -> void:
@@ -912,6 +915,8 @@ func _on_plus_pressed(slot: int) -> void:
 # ------------------------------------------------------------ управление оверлеями
 func show_menu() -> void:
 	menu_overlay.visible = true
+	if game != null and game.audio != null:
+		game.audio.start_music()
 	_show_menu_page("main")
 	hud.visible = false
 	pause_overlay.visible = false
@@ -967,6 +972,8 @@ func on_return_to_menu() -> void:
 
 func on_game_start() -> void:
 	menu_overlay.visible = false
+	if game != null and game.audio != null:
+		game.audio.stop_music()
 	victory_overlay.visible = false
 	pause_overlay.visible = false
 	death_overlay.visible = false

@@ -9,6 +9,9 @@ var players: Array = []
 var _next := 0
 var _last := {}
 var enabled := true
+var music_player: AudioStreamPlayer
+var music_stream: AudioStreamWAV
+var music_wanted := false
 
 
 func _ready() -> void:
@@ -17,6 +20,159 @@ func _ready() -> void:
 		add_child(p)
 		players.append(p)
 	_build()
+	music_player = AudioStreamPlayer.new()
+	music_player.volume_db = -2.0
+	add_child(music_player)
+	var t0: int = Time.get_ticks_msec()
+	music_stream = _make_ambient()
+	print("Ambient music built in %d ms" % (Time.get_ticks_msec() - t0))
+	music_player.stream = music_stream
+
+
+func start_music() -> void:
+	music_wanted = true
+	if not enabled or music_player == null or music_player.stream == null:
+		return
+	if not music_player.playing:
+		music_player.stream_paused = false
+		music_player.play()
+
+
+func stop_music() -> void:
+	music_wanted = false
+	if music_player != null and music_player.playing:
+		music_player.stop()
+
+
+func set_enabled(v: bool) -> void:
+	enabled = v
+	if music_player == null:
+		return
+	if not v:
+		music_player.stream_paused = true
+	else:
+		music_player.stream_paused = false
+		if music_wanted and not music_player.playing:
+			music_player.play()
+
+
+# ------------------------------------------------------------ эмбиент для главного меню
+## Бесшовный 24-секундный луп: мягкий пэд (Am → Fmaj7 → C → G), низкий дрон и редкие колокольчики.
+## Генерируется один раз при старте, наружу (в WAV) хвосты заворачиваются по кругу.
+func _make_ambient() -> AudioStreamWAV:
+	var rate := 8000
+	var dur := 24.0
+	var n: int = int(rate * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	buf.fill(0.0)
+	var tab := PackedFloat32Array()
+	tab.resize(2048)
+	for i in range(2048):
+		tab[i] = sin(TAU * float(i) / 2048.0)
+
+	# пэд: 4 аккорда по 6 с, каждый звучит 8.4 с (перекрытие 1.2 с с заворотом по кругу)
+	var chords := [
+		[110.0, 164.81, 220.0, 261.63, 329.63],     # Am
+		[87.31, 130.81, 174.61, 220.0, 329.63],     # Fmaj7
+		[130.81, 196.0, 261.63, 329.63, 392.0],     # C
+		[98.0, 146.83, 196.0, 246.94, 293.66],      # G
+	]
+	for ci in range(4):
+		var st: float = float(ci) * 6.0 - 1.2
+		for fi in range(chords[ci].size()):
+			_add_pad_note(buf, rate, tab, st, 8.4, chords[ci][fi], 0.085 if fi == 0 else 0.06, 1.6, 2.0)
+	# низкий дрон A1 с медленной пульсацией
+	_add_drone(buf, rate, tab, 55.0, 0.06)
+	# колокольчики (пентатоника), каждые 1.5 с, с лёгким смещением
+	var bells := [440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]
+	var pattern := [0, 2, 4, 3, 1, 5, 2, 4, 0, 3, 5, 2, 4, 1, 3, 0]
+	for bi in range(16):
+		var t0: float = float(bi) * 1.5 + (0.25 if bi % 4 == 1 else 0.0)
+		_add_bell(buf, rate, tab, t0, bells[pattern[bi]], 0.05 + 0.015 * float((bi * 7) % 3))
+
+	# нормализация
+	var mx := 0.0
+	for i in range(n):
+		var av: float = absf(buf[i])
+		if av > mx:
+			mx = av
+	if mx > 0.8:
+		var k: float = 0.8 / mx
+		for i in range(n):
+			buf[i] *= k
+	# в WAV (16 бит, моно, 8 кГц) с закольцовыванием
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		bytes.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32000.0))
+	var st2 := AudioStreamWAV.new()
+	st2.format = AudioStreamWAV.FORMAT_16_BITS
+	st2.mix_rate = rate
+	st2.stereo = false
+	st2.data = bytes
+	st2.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	st2.loop_begin = 0
+	st2.loop_end = n
+	return st2
+
+
+func _add_pad_note(buf: PackedFloat32Array, rate: int, tab: PackedFloat32Array, start_sec: float, dur: float, freq: float, amp: float, attack: float, release: float) -> void:
+	var n: int = buf.size()
+	var start: int = posmod(int(round(start_sec * float(rate))), n)
+	var cnt: int = int(dur * float(rate))
+	var idx: int = start
+	var inc: float = freq / float(rate) * 2048.0
+	var inc2: float = inc * 2.0
+	var ph := 0.0
+	var ph2 := 0.0
+	var a_k: float = 1.0 / max(1.0, attack * float(rate))
+	var r_k: float = 1.0 / max(1.0, release * float(rate))
+	for i in range(cnt):
+		var e: float = minf(1.0, float(i) * a_k) * minf(1.0, float(cnt - i) * r_k)
+		var s: float = (tab[int(ph) & 2047] + 0.22 * tab[int(ph2) & 2047]) * amp * e
+		buf[idx] += s
+		ph += inc
+		ph2 += inc2
+		idx += 1
+		if idx >= n:
+			idx = 0
+
+
+func _add_drone(buf: PackedFloat32Array, _rate: int, tab: PackedFloat32Array, freq: float, amp: float) -> void:
+	var n: int = buf.size()
+	var inc: float = freq / 8000.0 * 2048.0
+	var linc: float = 2048.0 / float(n)   # один цикл пульсации за весь луп
+	var ph := 0.0
+	var lp := 0.0
+	for i in range(n):
+		var a: float = amp * (0.72 + 0.28 * tab[int(lp) & 2047])
+		buf[i] += (tab[int(ph) & 2047] + 0.3 * tab[(int(ph) * 2) & 2047]) * a
+		ph += inc
+		lp += linc
+
+
+func _add_bell(buf: PackedFloat32Array, rate: int, tab: PackedFloat32Array, start_sec: float, freq: float, amp: float) -> void:
+	var n: int = buf.size()
+	var cnt: int = int(2.2 * float(rate))
+	var idx: int = posmod(int(round(start_sec * float(rate))), n)
+	var inc: float = freq / float(rate) * 2048.0
+	var inc2: float = inc * 2.0
+	var ph := 0.0
+	var ph2 := 0.0
+	var env := 1.0
+	var dk: float = exp(-3.8 / float(cnt))
+	for i in range(cnt):
+		var e: float = env
+		if i < 48:
+			e *= float(i) / 48.0
+		buf[idx] += (tab[int(ph) & 2047] + 0.22 * tab[int(ph2) & 2047]) * amp * e
+		ph += inc
+		ph2 += inc2
+		env *= dk
+		idx += 1
+		if idx >= n:
+			idx = 0
 
 
 func _build() -> void:
