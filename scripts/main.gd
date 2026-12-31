@@ -487,6 +487,74 @@ func update_hero_dash(dt: float) -> void:
 		h.dash = null
 
 
+# ============================================================ описание способностей для подсказки
+func ability_stats_text(slot: int) -> String:
+	var h: Dictionary = hero
+	if h.is_empty():
+		return ""
+	var s: Dictionary = compute_stats(h)
+	var al: int = max(1, h.ability_levels[slot])
+	var lvl: int = h.level
+	var id: String = h.def.abilities[slot]
+	match id:
+		"war_q":
+			var dmg: float = (25.0 + s.dmg * 0.8 + lvl * 4.0) * (1.0 + 0.30 * (al - 1))
+			return "урон %d · оглушение %.1f с" % [int(round(dmg)), 1.0 + 0.1 * al]
+		"war_w":
+			return "+%d%% к урону · +%d брони · %d с" % [int(round((1.22 + 0.08 * al - 1.0) * 100.0)), 2 + al, 5 + 3 * al]
+		"war_e":
+			var dmg2: float = (20.0 + s.dmg * 0.5 + lvl * 2.0) * (1.0 + 0.30 * (al - 1))
+			return "урон %d · дальность до 310" % int(round(dmg2))
+		"war_r":
+			return "длительность %d с · +%d%% скорости атаки · -%d%% получаемого урона · вампиризм 25%%" % [6 + 2 * al, int(round((1.3 + 0.1 * al - 1.0) * 100.0)), int(round((1.0 - (0.8 - 0.1 * al)) * 100.0))]
+		"arc_q":
+			var dmg3: float = (28.0 + s.dmg * 0.95 + lvl * 3.0) * (1.0 + 0.30 * (al - 1))
+			return "урон %d · дальность 720 · пробивает врагов" % int(round(dmg3))
+		"arc_w":
+			var dmg4: float = (15.0 + s.dmg * 0.42 + lvl * 1.6) * (1.0 + 0.25 * (al - 1))
+			return "5 стрел по %d урона · дальность 520" % int(round(dmg4))
+		"arc_e":
+			return "отскок до 250 · ускорение %d с" % int(round(0.9 + 0.4 * al))
+		"arc_r":
+			var dmg5: float = (12.0 + s.dmg * 0.22 + lvl * 1.5) * (1.0 + 0.35 * (al - 1))
+			return "урон %d каждые 0.36 с · 4.2 с · радиус 168 · дальность 520" % int(round(dmg5))
+		"mag_q":
+			var dmg6: float = (30.0 + s.dmg * 0.9 + lvl * 3.0) * (1.0 + 0.30 * (al - 1))
+			return "урон %d · взрыв радиусом 100 · дальность 600" % int(round(dmg6))
+		"mag_w":
+			var dmg7: float = (18.0 + s.dmg * 0.5 + lvl * 2.0) * (1.0 + 0.30 * (al - 1))
+			var slow: int = int(round(min(0.7, 0.35 + 0.05 * al) * 100.0))
+			return "урон %d · замедление %d%% на 2.5 с · радиус 195" % [int(round(dmg7)), slow]
+		"mag_e":
+			var pct: float = 0.16 + 0.05 * al
+			var heal: int = int(round(h.max_hp * pct + 25.0))
+			var mana_pct: int = int(round((0.06 + 0.03 * al) * 100.0))
+			return "лечит %d HP (%d%%) · возвращает %d%% маны" % [heal, int(round(pct * 100.0)), mana_pct]
+		"mag_r":
+			var mult: float = 1.0 + 0.35 * (al - 1)
+			var dmg8: float = (90.0 + s.dmg * 1.8 + lvl * 8.0) * mult
+			var burn: float = (10.0 + s.dmg * 0.2 + lvl * 1.2) * mult
+			return "урон %d · горение %d каждые 0.5 с · радиус 170 · дальность 560" % [int(round(dmg8)), int(round(burn))]
+	return ""
+
+
+func ability_next_text(slot: int) -> String:
+	var h: Dictionary = hero
+	if h.is_empty():
+		return ""
+	var meta: Dictionary = D.ABILITIES[h.def.abilities[slot]]
+	var rank: int = h.ability_levels[slot]
+	var max_rank: int = D.ability_max_rank(meta)
+	if rank >= max_rank:
+		return "Максимальный ранг"
+	var need: int = D.ability_rank_req(meta, rank + 1)
+	if h.level < need:
+		return "Ранг %d откроется на %d уровне героя" % [rank + 1, need]
+	if h.skill_points <= 0:
+		return "Ранг %d доступен — нужно очко умений (даётся за уровень)" % (rank + 1)
+	return "Можно изучить ранг %d — нажми «+» на кнопке" % (rank + 1)
+
+
 func use_potion() -> void:
 	var h: Dictionary = hero
 	if h.is_empty() or h.dead:

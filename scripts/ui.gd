@@ -45,6 +45,12 @@ var ability_boxes: Array = []   # Control-обёртки
 var ability_btns: Array = []    # Button
 var ability_plus: Array = []    # Button «+»
 var cd_overlays: Array = []     # CdOverlay поверх кнопок способностей
+var _hover_ability := -1        # слот способности под курсором (для всплывашки)
+var ability_tip: Panel          # всплывающая подсказка НАД наведённой способностью
+var tip_title: Label
+var tip_stats: Label
+var tip_desc: Label
+var tip_next: Label
 var potion_btn: Button
 
 var inv_panel: Panel
@@ -300,6 +306,8 @@ func _build_hud() -> void:
 		btn.add_theme_constant_override("line_spacing", -2)
 		box.add_child(btn)
 		btn.pressed.connect(_on_ability_pressed.bind(i))
+		btn.mouse_entered.connect(_on_ability_hover.bind(i, true))
+		btn.mouse_exited.connect(_on_ability_hover.bind(i, false))
 		# оверлей кулдауна: затемнение + радиальный таймер + обратный отсчёт
 		var cdov := CdOverlay.new()
 		cdov.game = game
@@ -323,6 +331,8 @@ func _build_hud() -> void:
 		plus.add_theme_color_override("font_hover_color", Color("#2a1a05"))
 		plus.add_theme_color_override("font_pressed_color", Color("#2a1a05"))
 		plus.pressed.connect(_on_plus_pressed.bind(i))
+		plus.mouse_entered.connect(_on_ability_hover.bind(i, true))
+		plus.mouse_exited.connect(_on_ability_hover.bind(i, false))
 		box.add_child(plus)
 		ability_boxes.append(box)
 		ability_btns.append(btn)
@@ -405,6 +415,19 @@ func _build_hud() -> void:
 	death_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	death_sub.add_theme_constant_override("outline_size", 5)
 	death_overlay.visible = false
+
+	# --- всплывающая подсказка способности: показывается НАД наведённой кнопкой ---
+	ability_tip = Panel.new()
+	ability_tip.position = Vector2(400, 400)
+	ability_tip.size = Vector2(440, 126)
+	ability_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ability_tip.add_theme_stylebox_override("panel", _sb(Color(0.055, 0.045, 0.033, 0.97), Color("#c99a5a"), 1, 8, 0.0))
+	ability_tip.visible = false
+	hud.add_child(ability_tip)
+	tip_title = _label(ability_tip, "", Vector2(14, 6), Vector2(412, 22), 16, C_GOLD)
+	tip_stats = _label(ability_tip, "", Vector2(14, 28), Vector2(412, 32), 12, Color("#bfe0ff"), HORIZONTAL_ALIGNMENT_LEFT, true)
+	tip_desc = _label(ability_tip, "", Vector2(14, 62), Vector2(412, 34), 12, Color("#d7c9a8"), HORIZONTAL_ALIGNMENT_LEFT, true)
+	tip_next = _label(ability_tip, "", Vector2(14, 100), Vector2(412, 18), 11, Color("#9ff0a4"))
 
 
 var hud_panel_ref: Panel
@@ -872,12 +895,17 @@ func close_shop() -> void:
 
 func on_pause_changed(paused: bool) -> void:
 	pause_overlay.visible = paused
+	if paused:
+		_hover_ability = -1
+		ability_tip.visible = false
 
 
 func on_return_to_menu() -> void:
 	pause_overlay.visible = false
 	victory_overlay.visible = false
 	death_overlay.visible = false
+	_hover_ability = -1
+	ability_tip.visible = false
 	close_shop()
 	hud.visible = false
 	menu_overlay.visible = true
@@ -891,6 +919,8 @@ func on_game_start() -> void:
 	victory_overlay.visible = false
 	pause_overlay.visible = false
 	death_overlay.visible = false
+	_hover_ability = -1
+	ability_tip.visible = false
 	hud.visible = true
 	clear_toasts()
 	_last = {}
@@ -1125,11 +1155,9 @@ func refresh() -> void:
 			var plus: Button = ability_plus[i]
 			if plus.visible != learnable:
 				plus.visible = learnable
-			var tip: String = "%s [%s] — ранг %d/%d · мана %d · КД %d с%s. %s" % [meta.name, keys2[i], lv, max_rank, int(meta.cost), int(meta.cd), (" · дальность %d" % int(meta.range)) if meta.range > 0.0 else "", meta.desc]
-			if btn.tooltip_text != tip:
-				btn.tooltip_text = tip
 		for i in range(4):
 			cd_overlays[i].queue_redraw()
+		_update_ability_tip()
 		var pot_txt := "F\nЗелье\nx%d" % h.potions
 		if potion_btn.text != pot_txt:
 			potion_btn.text = pot_txt
@@ -1183,6 +1211,45 @@ func refresh() -> void:
 
 		# --- миникарта ---
 		minimap.queue_redraw()
+
+
+func _on_ability_hover(slot: int, entered: bool) -> void:
+	if entered:
+		_hover_ability = slot
+	elif _hover_ability == slot:
+		# не прячем подсказку, если курсор перешёл на кнопку «+» того же слота
+		if not ability_plus[slot].is_hovered() and not ability_btns[slot].is_hovered():
+			_hover_ability = -1
+
+
+func _update_ability_tip() -> void:
+	# всплывашка способности: показывается НАД наведённой кнопкой (не у курсора),
+	# поэтому не закрывает соседние умения
+	var slot: int = _hover_ability
+	if slot < 0 or game.state != "playing" or game.paused or not hud.visible or death_overlay.visible or menu_overlay.visible or victory_overlay.visible or game.hero.is_empty():
+		if ability_tip.visible:
+			ability_tip.visible = false
+		return
+	var h: Dictionary = game.hero
+	var meta: Dictionary = D.ABILITIES[h.def.abilities[slot]]
+	var rank: int = h.ability_levels[slot]
+	var max_rank: int = D.ability_max_rank(meta)
+	if rank == 0:
+		tip_title.text = "%s  ·  не изучено" % meta.name
+	else:
+		tip_title.text = "%s  ·  ранг %d / %d" % [meta.name, rank, max_rank]
+	var stats: String = "Мана %d · КД %d с" % [int(meta.cost), int(meta.cd)]
+	var extra: String = game.ability_stats_text(slot)
+	if extra != "":
+		stats += " · " + extra
+	tip_stats.text = stats
+	tip_desc.text = meta.desc
+	tip_next.text = game.ability_next_text(slot)
+	var r: Rect2 = ability_btns[slot].get_global_rect()
+	var w := 440.0
+	var x: float = clampf(r.position.x + r.size.x * 0.5 - w * 0.5, 10.0, D.VIEW_W - w - 10.0)
+	ability_tip.position = Vector2(x, r.position.y - ability_tip.size.y - 10.0)
+	ability_tip.visible = true
 
 
 func loc_shop_changed() -> bool:
