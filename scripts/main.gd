@@ -319,7 +319,7 @@ func make_hero(def: Dictionary, pos: Vector2) -> Dictionary:
 		"level": 1, "xp": 0.0, "xp_next": D.xp_for_level(1),
 		"max_hp": def["hp"], "hp": def["hp"], "max_mp": def["mp"], "mp": def["mp"],
 		"gold": D.START_GOLD, "kills": 0,
-		"gear": {"sword": 0, "ring": 0, "armor": 0, "boots": 0, "gloves": 0, "crystal": 0, "fang": 0},
+		"inventory": [],
 		"potions": 0,
 		"cooldowns": [0.0, 0.0, 0.0, 0.0],
 		"ability_levels": [0, 0, 0, 0],
@@ -336,7 +336,10 @@ func make_hero(def: Dictionary, pos: Vector2) -> Dictionary:
 
 func compute_stats(h: Dictionary) -> Dictionary:
 	var d: Dictionary = h.def
-	var g: Dictionary = h.gear
+	var g := {"sword": 0, "ring": 0, "armor": 0, "boots": 0, "gloves": 0, "crystal": 0, "fang": 0}
+	for it in h.inventory:
+		if g.has(it):
+			g[it] += 1
 	var lv: int = h.level - 1
 	var b: Dictionary = h.buffs
 	var max_hp: float = d.hp + d.growth.hp * lv
@@ -801,11 +804,33 @@ func _ab_mag_r(meta: Dictionary, al: int, _dir: Vector2) -> bool:
 	return true
 
 
-# ============================================================ магазин
+# ============================================================ магазин и инвентарь
+func item_def(id: String) -> Dictionary:
+	for g in D.GEAR:
+		if g.id == id:
+			return g
+	return {}
+
+
 func gear_count(id: String) -> int:
 	if id == "potion":
 		return hero.potions
-	return hero.gear.get(id, 0)
+	var n := 0
+	for it in hero.inventory:
+		if it == id:
+			n += 1
+	return n
+
+
+func inv_full() -> bool:
+	return hero.inventory.size() >= D.INVENTORY_SLOTS
+
+
+func sell_price(id: String) -> int:
+	var item: Dictionary = item_def(id)
+	if item.is_empty():
+		return 0
+	return int(round(item.price * D.SELL_RATIO))
 
 
 func buy_gear(id: String) -> bool:
@@ -814,11 +839,7 @@ func buy_gear(id: String) -> bool:
 	if loc != "hideout":
 		add_toast("Лавка работает только в Hideout!", "bad", 1400)
 		return false
-	var item := {}
-	for g in D.GEAR:
-		if g.id == id:
-			item = g
-			break
+	var item: Dictionary = item_def(id)
 	if item.is_empty():
 		return false
 	if hero.gold < item.price:
@@ -830,12 +851,43 @@ func buy_gear(id: String) -> bool:
 			return false
 		hero.potions += 1
 	else:
-		hero.gear[id] += 1
+		if inv_full():
+			add_toast("Инвентарь заполнен (6 слотов) — продай что-нибудь (ПКМ по предмету)", "bad", 1800)
+			return false
+		hero.inventory.append(id)
 		if id == "crystal":
 			var before: Dictionary = compute_stats(hero)
 			hero.max_mp = before.max_mp
 			hero.mp = min(hero.max_mp, hero.mp + 45.0)
 	hero.gold -= item.price
+	return true
+
+
+# Продажа предмета из инвентаря по индексу слота (70% цены, только в Hideout)
+func sell_gear(index: int) -> bool:
+	if hero.is_empty() or hero.dead:
+		return false
+	if loc != "hideout":
+		add_toast("Продажа работает только в Hideout!", "bad", 1400)
+		return false
+	if index < 0 or index >= hero.inventory.size():
+		return false
+	var id: String = hero.inventory[index]
+	var item: Dictionary = item_def(id)
+	if item.is_empty():
+		return false
+	var refund: int = sell_price(id)
+	hero.inventory.remove_at(index)
+	hero.gold += refund
+	# пересчёт статов после снятия предмета (мана не должна превысить новый максимум)
+	var st: Dictionary = compute_stats(hero)
+	hero.max_mp = st.max_mp
+	hero.mp = min(hero.mp, hero.max_mp)
+	hero.max_hp = st.max_hp
+	hero.hp = min(hero.hp, hero.max_hp)
+	hero.stats = st
+	add_toast("Продано: %s (+%d золота)" % [item.name, refund], "good", 1600)
+	add_float(hero.x, hero.y - 44.0, "+%d золота" % refund, "#ffd86b", 15)
 	return true
 
 
@@ -1906,8 +1958,25 @@ func _smoke_test() -> void:
 	hero.level = 6
 	assert(can_learn(3), "ульта доступна на 6 уровне")
 	assert(buy_gear("boots"), "покупка сапог")
+	assert(hero.inventory.size() == 1 and hero.inventory[0] == "boots", "сапоги в инвентаре")
 	assert(not buy_gear("sword"), "не хватает золота на меч")
-	assert(hero.gear.boots == 1, "сапоги в инвентаре")
+	# инвентарь: 6 слотов, повторные покупки, продажа 70%
+	hero.gold += 1000
+	for i in range(5):
+		assert(buy_gear("sword"), "докупка меча %d" % i)
+	assert(hero.inventory.size() == D.INVENTORY_SLOTS, "инвентарь заполнен (6 слотов)")
+	assert(not buy_gear("sword"), "7-й предмет не влезает в инвентарь")
+	assert(buy_gear("potion"), "зелье не занимает слот инвентаря")
+	var gold_before_sell: int = hero.gold
+	assert(sell_gear(1), "продажа меча из инвентаря")
+	assert(hero.inventory.size() == 5, "после продажи слот освободился")
+	assert(hero.gold == gold_before_sell + sell_price("sword"), "продажа за 70% цены (84)")
+	assert(sell_price("boots") == 63, "70% от 90 = 63")
+	assert(buy_gear("sword"), "после продажи снова есть слот для покупки")
+	assert(buy_gear("ring") == false, "слотов опять нет (6)")
+	# вернём деньги/инвентарь в исходное для дальнейших проверок
+	hero.gold = 0
+	hero.inventory = []
 	# волна 1
 	try_start_wave()
 	await get_tree().process_frame

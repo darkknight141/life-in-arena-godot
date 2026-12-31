@@ -2,6 +2,10 @@ extends CanvasLayer
 ## Интерфейс игры: меню выбора героя, нижний HUD (в духе Dota 2), лавка, пауза, победа, миникарта.
 
 const D := preload("res://scripts/data.gd")
+const TEX_GOLD := preload("res://icons/gold.svg")
+const TEX_KILLS := preload("res://icons/kills.svg")
+const TEX_TIME := preload("res://icons/time.svg")
+const TEX_SHOP := preload("res://icons/shop.svg")
 
 const C_GOLD := Color("#ffd86b")
 const C_CREAM := Color("#f4e6c4")
@@ -40,7 +44,14 @@ var stats_label: Label
 var ability_boxes: Array = []   # Control-обёртки
 var ability_btns: Array = []    # Button
 var ability_plus: Array = []    # Button «+»
+var cd_overlays: Array = []     # CdOverlay поверх кнопок способностей
 var potion_btn: Button
+
+var inv_panel: Panel
+var inv_slots: Array = []
+var inv_menu: PopupMenu
+var inv_menu_slot := -1
+var _tex_cache := {}
 
 var shop_btn: Button
 var gold_label: Label
@@ -61,6 +72,13 @@ var victory_restart: Button
 
 var hero_cards: Array = []
 var menu_start_btn: Button
+var menu_main: Control
+var menu_select: Control
+var menu_settings: Control
+var fullscreen_btn: Button
+var volume_slider: HSlider
+var volume_label: Label
+var settings := {"fullscreen": false, "volume": 80.0}
 
 var toasts: Array = []
 var _last := {}
@@ -150,15 +168,20 @@ func _fmt_time(sec: float) -> String:
 func setup(g) -> void:
 	game = g
 	layer = 10
+	_load_settings()
 	root = Control.new()
 	root.position = Vector2.ZERO
 	root.size = Vector2(D.VIEW_W, D.VIEW_H)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	inv_menu = PopupMenu.new()
+	inv_menu.id_pressed.connect(_on_inv_menu_id)
+	add_child(inv_menu)
 	_build_hud()
 	_build_shop()
 	_build_overlays()
 	_build_menu()
+	_apply_volume()
 
 
 func _build_hud() -> void:
@@ -265,6 +288,15 @@ func _build_hud() -> void:
 		btn.add_theme_constant_override("line_spacing", -2)
 		box.add_child(btn)
 		btn.pressed.connect(_on_ability_pressed.bind(i))
+		# оверлей кулдауна: затемнение + радиальный таймер + обратный отсчёт
+		var cdov := CdOverlay.new()
+		cdov.game = game
+		cdov.slot = i
+		cdov.position = Vector2.ZERO
+		cdov.size = Vector2(68, 68)
+		cdov.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(cdov)
+		cd_overlays.append(cdov)
 		var plus := Button.new()
 		plus.text = "+"
 		plus.position = Vector2(44, -10)
@@ -297,13 +329,35 @@ func _build_hud() -> void:
 	potion_btn.pressed.connect(func(): if game.state == "playing" and not game.paused: game.use_potion())
 	hud_panel.add_child(potion_btn)
 
-	# --- правый нижний блок: лавка + золото/убийства/время ---
+	# --- правый нижний блок: лавка + золото/убийства/время + инвентарь ---
 	shop_btn = _button(hud, "ЛАВКА  (B)", Vector2(1138, 570), Vector2(128, 30), 13, Callable(self, "toggle_shop"))
+	shop_btn.icon = TEX_SHOP
+	shop_btn.add_theme_constant_override("icon_max_width", 18)
+	shop_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_panel_ref = hud_panel
 
-	gold_label = _res_label(hud, Vector2(1138, 604), "Золото: 0", C_GOLD, 15)
-	kills_label = _res_label(hud, Vector2(1138, 634), "Убито: 0", C_CREAM, 13)
-	time_label = _res_label(hud, Vector2(1138, 664), "Время: 0:00", C_CREAM, 13)
+	gold_label = _res_label(hud, TEX_GOLD, Vector2(1138, 604), "Золото: 0", C_GOLD, 15)
+	kills_label = _res_label(hud, TEX_KILLS, Vector2(1138, 634), "Убито: 0", C_CREAM, 13)
+	time_label = _res_label(hud, TEX_TIME, Vector2(1138, 664), "Время: 0:00", C_CREAM, 13)
+
+	# --- инвентарь: 6 слотов (как в Dota 2) ---
+	inv_panel = _panel(hud, Vector2(1002, 518), Vector2(264, 48), _sb(Color(0.055, 0.045, 0.033, 0.9), Color("#6f5c3a"), 1, 9, 0.0))
+	for i in range(D.INVENTORY_SLOTS):
+		var sl := Button.new()
+		sl.position = Vector2(8 + i * 42, 5)
+		sl.size = Vector2(38, 38)
+		sl.focus_mode = Control.FOCUS_NONE
+		sl.expand_icon = true
+		sl.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.add_theme_stylebox_override("normal", _sb(Color(0.11, 0.09, 0.065, 0.92), Color("#4f4331"), 1, 6, 2.0))
+		sl.add_theme_stylebox_override("hover", _sb(Color(0.2, 0.16, 0.105, 0.95), Color("#c99a5a"), 1, 6, 2.0))
+		sl.add_theme_stylebox_override("pressed", _sb(Color(0.09, 0.075, 0.055, 0.95), Color("#c99a5a"), 1, 6, 2.0))
+		sl.add_theme_stylebox_override("disabled", _sb(Color(0.08, 0.07, 0.055, 0.7), Color("#332c21"), 1, 6, 2.0))
+		sl.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		sl.tooltip_text = "Пустой слот"
+		sl.gui_input.connect(_on_inv_slot_input.bind(i))
+		inv_panel.add_child(sl)
+		inv_slots.append(sl)
 
 	# --- миникарта слева снизу ---
 	minimap_panel = _panel(hud, Vector2(14, 546), Vector2(226, 158), _sb(Color(0.05, 0.04, 0.03, 0.9), Color("#6f5c3a"), 1, 10, 0.0))
@@ -338,19 +392,33 @@ var hud_panel_ref: Panel
 var death_sub: Label
 
 
-func _res_label(parent: Control, pos: Vector2, text: String, col: Color, fsize: int) -> Label:
+func _res_label(parent: Control, tex: Texture2D, pos: Vector2, text: String, col: Color, fsize: int) -> Label:
+	var ic := TextureRect.new()
+	ic.texture = tex
+	ic.position = pos + Vector2(2, 2)
+	ic.size = Vector2(23, 23)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(ic)
 	var l := Label.new()
 	l.text = text
-	l.position = pos
-	l.size = Vector2(128, 27)
+	l.position = pos + Vector2(28, 0)
+	l.size = Vector2(100, 27)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", fsize)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_stylebox_override("normal", _sb(Color(0.055, 0.045, 0.033, 0.85), Color("#5c4b30"), 1, 7, 10.0))
+	l.add_theme_stylebox_override("normal", _sb(Color(0.055, 0.045, 0.033, 0.85), Color("#5c4b30"), 1, 7, 8.0))
 	parent.add_child(l)
 	return l
+
+
+func _tex(path: String) -> Texture2D:
+	if not _tex_cache.has(path):
+		_tex_cache[path] = load(path)
+	return _tex_cache[path]
 
 
 func _build_shop() -> void:
@@ -378,6 +446,8 @@ func _build_shop() -> void:
 		b.add_theme_color_override("font_hover_color", Color("#fff3d6"))
 		b.add_theme_color_override("font_disabled_color", Color("#7d7462"))
 		b.tooltip_text = g.desc
+		b.icon = _tex(g.icon)
+		b.add_theme_constant_override("icon_max_width", 24)
 		b.pressed.connect(_on_shop_item.bind(g.id))
 		shop_panel.add_child(b)
 		shop_buttons.append(b)
@@ -389,6 +459,43 @@ func _build_shop() -> void:
 func _on_shop_item(id: String) -> void:
 	game.buy_gear(id)
 	shop_open_flag = shop_panel.visible
+
+
+# ------------------------------------------------------------ инвентарь: ПКМ → контекстное меню продажи
+func _on_inv_slot_input(event: InputEvent, i: int) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		open_inv_menu(i)
+
+
+func open_inv_menu(i: int) -> void:
+	if game.state != "playing" or game.paused or game.hero.is_empty():
+		return
+	if i < 0 or i >= game.hero.inventory.size():
+		return
+	inv_menu_slot = i
+	var id: String = game.hero.inventory[i]
+	var item: Dictionary = game.item_def(id)
+	inv_menu.clear()
+	var sale: int = game.sell_price(id)
+	inv_menu.add_item("Продать: %s — %d золота (70%%)" % [item.name, sale], 0)
+	inv_menu.set_item_tooltip(0, "Цена покупки: %d · продажа 70%%" % int(item.price))
+	if game.loc != "hideout":
+		inv_menu.set_item_disabled(0, true)
+		inv_menu.add_item("Продажа только в Hideout", 1)
+		inv_menu.set_item_disabled(1, true)
+	inv_menu.add_item("Закрыть", 2)
+	inv_menu.reset_size()
+	var m: Vector2 = get_viewport().get_mouse_position()
+	inv_menu.reset_size()
+	inv_menu.position = Vector2i(int(m.x), int(m.y))
+	inv_menu.popup()
+
+
+func _on_inv_menu_id(id: int) -> void:
+	if id == 0 and inv_menu_slot >= 0:
+		game.sell_gear(inv_menu_slot)
+	inv_menu_slot = -1
+	refresh()
 
 
 func _build_overlays() -> void:
@@ -452,25 +559,48 @@ func _build_menu() -> void:
 	var bg := ColorRect.new()
 	bg.position = Vector2.ZERO
 	bg.size = Vector2(D.VIEW_W, D.VIEW_H)
-	bg.color = Color(0.045, 0.035, 0.025, 0.98)
+	bg.color = Color(0.045, 0.035, 0.025, 1.0)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	menu_overlay.add_child(bg)
-	var title := _label(menu_overlay, "ЖИЗНЬ НА АРЕНЕ", Vector2(0, 46), Vector2(1280, 70), 54, Color("#f6d68c"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	# ================= главное меню: 3 кнопки =================
+	menu_main = Control.new()
+	menu_main.position = Vector2.ZERO
+	menu_main.size = Vector2(D.VIEW_W, D.VIEW_H)
+	menu_main.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_overlay.add_child(menu_main)
+	var mtitle := _label(menu_main, "ЖИЗНЬ НА АРЕНЕ", Vector2(0, 150), Vector2(1280, 80), 64, Color("#f6d68c"), HORIZONTAL_ALIGNMENT_CENTER)
+	mtitle.add_theme_color_override("font_outline_color", Color(0.23, 0.15, 0.05, 0.9))
+	mtitle.add_theme_constant_override("outline_size", 7)
+	_label(menu_main, "прототип · выживи 10 волн и одолей Блейдмастера", Vector2(0, 238), Vector2(1280, 24), 16, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_button(menu_main, "ИГРАТЬ", Vector2(500, 330), Vector2(280, 58), 24, _on_menu_play)
+	_button(menu_main, "НАСТРОЙКИ", Vector2(500, 404), Vector2(280, 52), 20, _on_menu_settings)
+	_button(menu_main, "ВЫХОД", Vector2(500, 470), Vector2(280, 52), 20, _on_menu_quit, false)
+	_label(menu_main, "v0.5 · Godot 4.8", Vector2(0, 676), Vector2(1280, 20), 12, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+
+	# ================= выбор героя =================
+	menu_select = Control.new()
+	menu_select.visible = false
+	menu_select.position = Vector2.ZERO
+	menu_select.size = Vector2(D.VIEW_W, D.VIEW_H)
+	menu_select.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_overlay.add_child(menu_select)
+	var title := _label(menu_select, "ВЫБЕРИ ГЕРОЯ", Vector2(0, 40), Vector2(1280, 64), 48, Color("#f6d68c"), HORIZONTAL_ALIGNMENT_CENTER)
 	title.add_theme_color_override("font_outline_color", Color(0.23, 0.15, 0.05, 0.9))
 	title.add_theme_constant_override("outline_size", 6)
-	_label(menu_overlay, "прототип · выбери героя и выживи 10 волн", Vector2(0, 114), Vector2(1280, 22), 15, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(menu_select, "прототип · выживи 10 волн", Vector2(0, 104), Vector2(1280, 20), 14, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 
 	var idx := 0
 	for id in D.HEROES.keys():
 		var def: Dictionary = D.HEROES[id]
 		var x0: float = 160.0 + idx * 325.0
 		var card := PanelContainer.new()
-		card.position = Vector2(x0, 152)
+		card.position = Vector2(x0, 138)
 		card.size = Vector2(310, 414)
 		card.custom_minimum_size = Vector2(310, 414)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		menu_overlay.add_child(card)
+		menu_select.add_child(card)
 		var mc := MarginContainer.new()
 		mc.add_theme_constant_override("margin_left", 16)
 		mc.add_theme_constant_override("margin_right", 16)
@@ -492,7 +622,7 @@ func _build_menu() -> void:
 		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		av.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.15), Color("#c9a55e"), 2, 9, 0.0))
 		head.add_child(av)
-		var avl := _label(av, def.avatar, Vector2(0, 0), Vector2(48, 48), 24, Color("#fff8e7"), HORIZONTAL_ALIGNMENT_CENTER)
+		_label(av, def.avatar, Vector2(0, 0), Vector2(48, 48), 24, Color("#fff8e7"), HORIZONTAL_ALIGNMENT_CENTER)
 		var hv := VBoxContainer.new()
 		hv.add_theme_constant_override("separation", 0)
 		hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -520,9 +650,40 @@ func _build_menu() -> void:
 		hero_cards.append(card)
 		idx += 1
 
-	_label(menu_overlay, "ПКМ — идти / атаковать   ·   Q W E R — способности   ·   + — изучать способности   ·   F — зелье   ·   B — лавка (в Hideout)   ·   C — к герою   ·   Esc — пауза", Vector2(0, 580), Vector2(1280, 20), 12, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	menu_start_btn = _button(menu_overlay, "В БОЙ!", Vector2(510, 610), Vector2(260, 52), 22, _on_menu_start)
+	_label(menu_select, "ПКМ — идти / атаковать   ·   Q W E R — способности   ·   + — изучать способности   ·   F — зелье   ·   B — лавка (в Hideout)   ·   C — к герою   ·   Esc — пауза", Vector2(0, 566), Vector2(1280, 20), 12, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_button(menu_select, "НАЗАД", Vector2(60, 640), Vector2(170, 44), 16, _on_select_back, false)
+	menu_start_btn = _button(menu_select, "В БОЙ!", Vector2(510, 616), Vector2(260, 52), 22, _on_menu_start)
+
+	# ================= настройки =================
+	menu_settings = Control.new()
+	menu_settings.visible = false
+	menu_settings.position = Vector2.ZERO
+	menu_settings.size = Vector2(D.VIEW_W, D.VIEW_H)
+	menu_settings.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_overlay.add_child(menu_settings)
+	var settitle := _label(menu_settings, "НАСТРОЙКИ", Vector2(0, 70), Vector2(1280, 60), 46, Color("#f6d68c"), HORIZONTAL_ALIGNMENT_CENTER)
+	settitle.add_theme_color_override("font_outline_color", Color(0.23, 0.15, 0.05, 0.9))
+	settitle.add_theme_constant_override("outline_size", 6)
+	var sp := _panel(menu_settings, Vector2(390, 180), Vector2(500, 360), _sb(Color(0.06, 0.05, 0.037, 0.97), Color("#6f5c3a"), 1, 12, 0.0))
+	sp.mouse_filter = Control.MOUSE_FILTER_STOP
+	_label(sp, "Полноэкранный режим", Vector2(36, 38), Vector2(290, 36), 17, C_CREAM)
+	fullscreen_btn = _button(sp, "ВЫКЛ", Vector2(328, 36), Vector2(136, 40), 15, _on_fullscreen_toggle)
+	volume_label = _label(sp, "Громкость: 80%", Vector2(36, 118), Vector2(428, 30), 17, C_CREAM)
+	volume_slider = HSlider.new()
+	volume_slider.min_value = 0.0
+	volume_slider.max_value = 100.0
+	volume_slider.step = 1.0
+	volume_slider.position = Vector2(36, 158)
+	volume_slider.size = Vector2(428, 28)
+	volume_slider.focus_mode = Control.FOCUS_NONE
+	volume_slider.value = settings.volume
+	volume_slider.value_changed.connect(_on_volume_changed)
+	sp.add_child(volume_slider)
+	_label(sp, "Громкость меняется сразу и сохраняется автоматически (шина Master).", Vector2(36, 200), Vector2(428, 36), 11, C_DIM, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_button(sp, "НАЗАД", Vector2(170, 290), Vector2(160, 46), 16, _on_settings_back, false)
+
 	refresh_menu()
+	refresh_settings()
 
 
 func _on_card_input(event: InputEvent, id: String) -> void:
@@ -548,6 +709,88 @@ func refresh_menu() -> void:
 			sb.shadow_color = Color(1.0, 0.8, 0.35, 0.3)
 			sb.shadow_size = 14
 		card.add_theme_stylebox_override("panel", sb)
+
+
+# ------------------------------------------------------------ страницы меню и настройки
+func _show_menu_page(page: String) -> void:
+	menu_main.visible = page == "main"
+	menu_select.visible = page == "select"
+	menu_settings.visible = page == "settings"
+	if page == "select":
+		refresh_menu()
+	elif page == "settings":
+		refresh_settings()
+
+
+func _on_menu_play() -> void:
+	_show_menu_page("select")
+
+
+func _on_menu_settings() -> void:
+	_show_menu_page("settings")
+
+
+func _on_menu_quit() -> void:
+	get_tree().quit()
+
+
+func _on_select_back() -> void:
+	_show_menu_page("main")
+
+
+func _on_settings_back() -> void:
+	_show_menu_page("main")
+
+
+func _load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") == OK:
+		settings.fullscreen = bool(cf.get_value("display", "fullscreen", false))
+		settings.volume = clampf(float(cf.get_value("audio", "volume", 80.0)), 0.0, 100.0)
+
+
+func _save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("display", "fullscreen", settings.fullscreen)
+	cf.set_value("audio", "volume", settings.volume)
+	cf.save("user://settings.cfg")
+
+
+func _apply_volume() -> void:
+	var v: float = clampf(settings.volume / 100.0, 0.0, 1.0)
+	AudioServer.set_bus_mute(0, v <= 0.001)
+	AudioServer.set_bus_volume_db(0, linear_to_db(max(v, 0.001)))
+
+
+func _apply_fullscreen() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var mode: int = DisplayServer.WINDOW_MODE_FULLSCREEN if settings.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	DisplayServer.window_set_mode(mode)
+
+
+func _on_fullscreen_toggle() -> void:
+	settings.fullscreen = not settings.fullscreen
+	_apply_fullscreen()
+	_save_settings()
+	refresh_settings()
+
+
+func _on_volume_changed(v: float) -> void:
+	settings.volume = clampf(v, 0.0, 100.0)
+	_apply_volume()
+	_save_settings()
+	if volume_label != null:
+		volume_label.text = "Громкость: %d%%" % int(settings.volume)
+
+
+func refresh_settings() -> void:
+	if fullscreen_btn != null:
+		fullscreen_btn.text = "ВКЛ" if settings.fullscreen else "ВЫКЛ"
+	if volume_label != null:
+		volume_label.text = "Громкость: %d%%" % int(settings.volume)
+	if volume_slider != null:
+		volume_slider.set_value_no_signal(settings.volume)
 
 
 func _on_pause_resume() -> void:
@@ -576,6 +819,7 @@ func _on_plus_pressed(slot: int) -> void:
 # ------------------------------------------------------------ управление оверлеями
 func show_menu() -> void:
 	menu_overlay.visible = true
+	_show_menu_page("main")
 	hud.visible = false
 	pause_overlay.visible = false
 	victory_overlay.visible = false
@@ -618,6 +862,7 @@ func on_return_to_menu() -> void:
 	close_shop()
 	hud.visible = false
 	menu_overlay.visible = true
+	_show_menu_page("main")
 	clear_toasts()
 	refresh_menu()
 
@@ -829,13 +1074,7 @@ func refresh() -> void:
 			else:
 				var need: int = D.ability_rank_req(meta, 1)
 				line2 = ("%d ур." % need) if h.level < need else "не изуч."
-			var line3 := ""
-			if lv > 0 and cd > 0.02:
-				line3 = ("%d с" % int(ceil(cd))) if cd >= 3.0 else ("%.1f с" % cd)
-			elif lv > 0:
-				line3 = "%d маны" % int(meta.cost)
-			else:
-				line3 = "%d маны" % int(meta.cost)
+			var line3: String = "%d маны" % int(meta.cost)
 			var txt: String = "%s\n%s\n%s" % [keys2[i], line2, line3]
 			if lv > 0:
 				txt = "%s  р.%d\n%s\n%s" % [keys2[i], lv, line2, line3]
@@ -870,6 +1109,8 @@ func refresh() -> void:
 			var tip: String = "%s [%s] — ранг %d/%d · мана %d · КД %d с%s. %s" % [meta.name, keys2[i], lv, max_rank, int(meta.cost), int(meta.cd), (" · дальность %d" % int(meta.range)) if meta.range > 0.0 else "", meta.desc]
 			if btn.tooltip_text != tip:
 				btn.tooltip_text = tip
+		for i in range(4):
+			cd_overlays[i].queue_redraw()
 		var pot_txt := "F\nЗелье\nx%d" % h.potions
 		if potion_btn.text != pot_txt:
 			potion_btn.text = pot_txt
@@ -881,9 +1122,26 @@ func refresh() -> void:
 		if dead_show:
 			death_sub.text = "Возрождение через %.1f с" % max(0.0, h.respawn)
 
+		# --- инвентарь: 6 слотов ---
+		var inv: Array = h.inventory
+		for i in range(D.INVENTORY_SLOTS):
+			var sl: Button = inv_slots[i]
+			if i < inv.size():
+				var iid: String = inv[i]
+				var iitem: Dictionary = game.item_def(iid)
+				if sl.icon == null or sl.icon.resource_path != iitem.icon:
+					sl.icon = _tex(iitem.icon)
+				sl.text = ""
+				var tip: String = "%s · %s\nПродажа: %d золота (70%%) — ПКМ" % [iitem.name, iitem.desc, game.sell_price(iid)]
+				if sl.tooltip_text != tip:
+					sl.tooltip_text = tip
+			else:
+				if sl.icon != null:
+					sl.icon = null
+				if sl.tooltip_text != "Пустой слот":
+					sl.tooltip_text = "Пустой слот"
+
 		# --- лавка ---
-		if loc_shop_changed():
-			pass
 		for i in range(D.GEAR.size()):
 			var g: Dictionary = D.GEAR[i]
 			var btn2: Button = shop_buttons[i]
@@ -898,6 +1156,8 @@ func refresh() -> void:
 				btn2.text = item_txt
 			var dis: bool = h.gold < g.price or h.dead or game.loc != "hideout"
 			if g.id == "potion" and n >= g.stack:
+				dis = true
+			if g.id != "potion" and inv.size() >= D.INVENTORY_SLOTS:
 				dis = true
 			if btn2.disabled != dis:
 				btn2.disabled = dis
@@ -994,3 +1254,36 @@ class MinimapControl extends Control:
 			var wx: float = (event.position.x - m.ox) / m.k
 			var wy: float = (event.position.y - m.oy) / m.k
 			game.focus_cam(Vector2(wx, wy))
+
+
+# ============================================================ оверлей кулдауна способности
+class CdOverlay extends Control:
+	const D := preload("res://scripts/data.gd")
+	var game
+	var slot := 0
+
+	func _draw() -> void:
+		if game == null or game.hero.is_empty():
+			return
+		var cd: float = game.hero.cooldowns[slot]
+		if cd <= 0.02:
+			return
+		var meta: Dictionary = D.ABILITIES[game.hero.def.abilities[slot]]
+		var total: float = max(0.1, meta.cd)
+		var frac: float = clampf(cd / total, 0.0, 1.0)
+		# затемнение кнопки
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.02, 0.02, 0.02, 0.70)
+		sb.set_corner_radius_all(8)
+		draw_style_box(sb, Rect2(1, 1, 66, 66))
+		var c := Vector2(34, 34)
+		# радиальный таймер: золотая дуга оставшегося времени (по часовой от 12 часов)
+		draw_arc(c, 27.0, -PI / 2.0, -PI / 2.0 + TAU * frac, 48, Color("#ffd86b"), 5.0, true)
+		draw_arc(c, 27.0, -PI / 2.0, -PI / 2.0 + TAU, 48, Color(1.0, 0.85, 0.45, 0.22), 5.0, true)
+		# обратный отсчёт крупно по центру
+		var txt: String = str(int(ceil(cd))) if cd >= 3.0 else ("%.1f" % cd)
+		var fs: int = 24 if txt.length() <= 2 else 19
+		var font: Font = ThemeDB.fallback_font
+		var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(font, Vector2(c.x - w * 0.5 + 1.0, c.y + fs * 0.35 + 1.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(c.x - w * 0.5, c.y + fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#ffffff"))

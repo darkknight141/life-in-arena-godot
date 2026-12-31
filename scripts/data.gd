@@ -90,15 +90,17 @@ const HEROES := {
 }
 
 const GEAR := [
-	{"id": "potion", "name": "Зелье здоровья", "price": 45, "desc": "Восстанавливает 45% HP. Максимум 5 шт. (F)", "stack": 5},
-	{"id": "sword", "name": "Меч силы", "price": 120, "desc": "+9 к урону атак"},
-	{"id": "ring", "name": "Кольцо регенерации", "price": 100, "desc": "+2.5 к восстановлению HP в секунду"},
-	{"id": "armor", "name": "Щит арены", "price": 110, "desc": "+3 к броне"},
-	{"id": "boots", "name": "Сапоги скорости", "price": 90, "desc": "+12% к скорости передвижения"},
-	{"id": "gloves", "name": "Перчатки ярости", "price": 110, "desc": "+12% к скорости атаки"},
-	{"id": "crystal", "name": "Кристалл маны", "price": 90, "desc": "+45 к мане, +1.4 к регенерации маны"},
-	{"id": "fang", "name": "Клык вампира", "price": 140, "desc": "+10% вампиризма (лечение от урона)"},
+	{"id": "potion", "name": "Зелье здоровья", "short": "Зелье", "price": 45, "desc": "Восстанавливает 45% HP. Максимум 5 шт. (F)", "stack": 5, "icon": "res://icons/potion.svg"},
+	{"id": "sword", "name": "Меч силы", "short": "Меч", "price": 120, "desc": "+9 к урону атак", "icon": "res://icons/sword.svg"},
+	{"id": "ring", "name": "Кольцо регенерации", "short": "Кольцо", "price": 100, "desc": "+2.5 к восстановлению HP в секунду", "icon": "res://icons/ring.svg"},
+	{"id": "armor", "name": "Щит арены", "short": "Щит", "price": 110, "desc": "+3 к броне", "icon": "res://icons/armor.svg"},
+	{"id": "boots", "name": "Сапоги скорости", "short": "Сапоги", "price": 90, "desc": "+12% к скорости передвижения", "icon": "res://icons/boots.svg"},
+	{"id": "gloves", "name": "Перчатки ярости", "short": "Перчатки", "price": 110, "desc": "+12% к скорости атаки", "icon": "res://icons/gloves.svg"},
+	{"id": "crystal", "name": "Кристалл маны", "short": "Кристалл", "price": 90, "desc": "+45 к мане, +1.4 к регенерации маны", "icon": "res://icons/crystal.svg"},
+	{"id": "fang", "name": "Клык вампира", "short": "Клык", "price": 140, "desc": "+10% вампиризма (лечение от урона)", "icon": "res://icons/fang.svg"},
 ]
+const INVENTORY_SLOTS := 6
+const SELL_RATIO := 0.7
 
 const CREEPS := {
 	"melee": {"name": "Пехотинец", "color": "#9c453a", "hp": 55.0, "dmg": 9.0, "interval": 1.15, "range": 50.0, "speed": 124.0, "radius": 17.0, "gold": 6, "xp": 12.0, "ranged": false},
