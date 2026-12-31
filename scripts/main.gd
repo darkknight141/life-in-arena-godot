@@ -1031,13 +1031,15 @@ func enemy_at(wx: float, wy: float):
 		if d <= c.radius + 10.0 and d < best_d:
 			best = c
 			best_d = d
-	for b in barrels:
-		if b.dead:
-			continue
-		var d2v: float = dist(wx, wy, b.x, b.y)
-		if d2v <= b.radius + 8.0 and d2v < best_d:
-			best = b
-			best_d = d2v
+	# бочки-препятствия есть только на основной арене (в арене босса их нет)
+	if loc == "arena":
+		for b in barrels:
+			if b.dead:
+				continue
+			var d2v: float = dist(wx, wy, b.x, b.y)
+			if d2v <= b.radius + 8.0 and d2v < best_d:
+				best = b
+				best_d = d2v
 	return best
 
 
@@ -1365,20 +1367,23 @@ func move_entity(ent, dx: float, dy: float):
 	ent.x = clampf(ent.x, wall + r, w.w - wall - r)
 	ent.y = clampf(ent.y, wall + r, w.h - wall - r)
 	var hit = null
-	for br in barrels:
-		if br.dead:
-			continue
-		var rr: float = ent.radius + br.radius
-		var ddx: float = ent.x - br.x
-		var ddy: float = ent.y - br.y
-		var d2v: float = ddx * ddx + ddy * ddy
-		if d2v < rr * rr:
-			var dv: float = sqrt(d2v)
-			if dv < 0.001:
-				dv = 0.001
-			ent.x = br.x + ddx / dv * rr
-			ent.y = br.y + ddy / dv * rr
-			hit = br
+	# бочки-препятствия существуют только на основной арене; на арене босса их нет
+	# (раньше невидимые бочки с основной арены стопорили здесь и героя, и боссов)
+	if loc == "arena":
+		for br in barrels:
+			if br.dead:
+				continue
+			var rr: float = ent.radius + br.radius
+			var ddx: float = ent.x - br.x
+			var ddy: float = ent.y - br.y
+			var d2v: float = ddx * ddx + ddy * ddy
+			if d2v < rr * rr:
+				var dv: float = sqrt(d2v)
+				if dv < 0.001:
+					dv = 0.001
+				ent.x = br.x + ddx / dv * rr
+				ent.y = br.y + ddy / dv * rr
+				hit = br
 	return hit
 
 
@@ -2146,6 +2151,13 @@ func _smoke_test() -> void:
 	start_wave(5)
 	await get_tree().process_frame
 	assert(loc == "boss", "боссовая волна — на арене босса")
+	# в арене босса не должно быть невидимых бочек-препятствий с основной арены
+	var probe := {"x": 800.0, "y": 700.0, "radius": 20.0}
+	move_entity(probe, 0.0, 200.0)
+	assert(probe.y > 890.0, "герой свободно проходит зону бочек в арене босса (y=%.0f)" % probe.y)
+	var bprobe := {"x": 800.0, "y": 700.0, "radius": 38.0}
+	move_entity(bprobe, 0.0, 250.0)
+	assert(bprobe.y > 940.0, "босс свободно проходит зону бочек в арене босса (y=%.0f)" % bprobe.y)
 	assert(wave_def.boss == "boss1", "волна 5 — boss1")
 	for i in range(300):
 		if boss != null:
