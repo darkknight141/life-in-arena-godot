@@ -10,9 +10,14 @@ $base = "index.$pckLen"
 
 if (Test-Path $Dst) { Get-ChildItem $Dst -File | Remove-Item -Force } else { New-Item -ItemType Directory -Path $Dst | Out-Null }
 
-foreach ($f in @('index.icon.png', 'index.apple-touch-icon.png', 'index.png', 'index.audio.worklet.js', 'index.audio.position.worklet.js')) {
+# ворклеты звука тоже грузятся от имени executable: index.<stamp>.audio.worklet.js и .audio.position.worklet.js
+foreach ($f in @('index.audio.worklet.js', 'index.audio.position.worklet.js')) {
   $p = Join-Path $Src $f
-  if (Test-Path $p) { Copy-Item $p (Join-Path $Dst $f) }
+  if (Test-Path $p) {
+    Copy-Item $p (Join-Path $Dst $f)
+    $suffix = $f.Substring('index'.Length)
+    Copy-Item $p (Join-Path $Dst "$base$suffix")
+  }
 }
 Copy-Item (Join-Path $Src 'index.pck') (Join-Path $Dst "$base.pck")
 Copy-Item (Join-Path $Src 'index.wasm') (Join-Path $Dst "$base.wasm")
