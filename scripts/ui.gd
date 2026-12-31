@@ -1,0 +1,996 @@
+extends CanvasLayer
+## Интерфейс игры: меню выбора героя, нижний HUD (в духе Dota 2), лавка, пауза, победа, миникарта.
+
+const D := preload("res://scripts/data.gd")
+
+const C_GOLD := Color("#ffd86b")
+const C_CREAM := Color("#f4e6c4")
+const C_MUTED := Color("#b9a988")
+const C_DIM := Color("#8f8268")
+
+var game
+
+var root: Control
+var hud: Control
+var menu_overlay: Control
+var pause_overlay: Control
+var victory_overlay: Control
+var death_overlay: Control
+
+var wave_title: Label
+var wave_sub: Label
+var ready_btn: Button
+var boss_panel: Panel
+var boss_name: Label
+var boss_bar: ProgressBar
+var boss_text: Label
+var toasts_box: VBoxContainer
+
+var avatar_panel: Panel
+var avatar_label: Label
+var hero_name: Label
+var hero_level: Label
+var hp_bar: ProgressBar
+var hp_text: Label
+var mp_bar: ProgressBar
+var mp_text: Label
+var xp_bar: ProgressBar
+var stats_label: Label
+
+var ability_boxes: Array = []   # Control-обёртки
+var ability_btns: Array = []    # Button
+var ability_plus: Array = []    # Button «+»
+var potion_btn: Button
+
+var shop_btn: Button
+var gold_label: Label
+var kills_label: Label
+var time_label: Label
+
+var minimap_panel: Panel
+var minimap: Control
+var shop_panel: Panel
+var shop_buttons: Array = []
+var shop_open_flag := false
+
+var pause_resume: Button
+var pause_menu: Button
+
+var victory_stats: Label
+var victory_restart: Button
+
+var hero_cards: Array = []
+var menu_start_btn: Button
+
+var toasts: Array = []
+var _last := {}
+
+
+# ------------------------------------------------------------ утилиты UI
+func _sb(bg: Color, border: Color = Color(0, 0, 0, 0), border_w: int = 0, radius: int = 8, margin: float = 8.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = margin
+	sb.content_margin_right = margin
+	sb.content_margin_top = margin * 0.6
+	sb.content_margin_bottom = margin * 0.6
+	return sb
+
+
+func _panel(parent: Control, pos: Vector2, sz: Vector2, sb: StyleBoxFlat) -> Panel:
+	var p := Panel.new()
+	p.position = pos
+	p.size = sz
+	p.add_theme_stylebox_override("panel", sb)
+	parent.add_child(p)
+	return p
+
+
+func _label(parent: Control, text: String, pos: Vector2, sz: Vector2, fsize: int, col: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT, wrap: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.position = pos
+	l.size = sz
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", col)
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	parent.add_child(l)
+	return l
+
+
+func _button(parent: Control, text: String, pos: Vector2, sz: Vector2, fsize: int, cb: Callable, gold: bool = true) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.position = pos
+	b.size = sz
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", fsize)
+	var base := Color("#5c4526") if gold else Color("#3a3226")
+	var hov := Color("#7a5c31") if gold else Color("#4a4132")
+	var prs := Color("#3d2c14") if gold else Color("#2a251c")
+	var edge := Color("#b08a4a") if gold else Color("#7a6a4a")
+	b.add_theme_stylebox_override("normal", _sb(base, edge, 1, 8, 8.0))
+	b.add_theme_stylebox_override("hover", _sb(hov, edge, 1, 8, 8.0))
+	b.add_theme_stylebox_override("pressed", _sb(prs, edge, 1, 8, 8.0))
+	b.add_theme_stylebox_override("disabled", _sb(Color("#2c261d"), Color("#4a4234"), 1, 8, 8.0))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_color_override("font_color", Color("#f3e7cc"))
+	b.add_theme_color_override("font_hover_color", Color("#fff3d6"))
+	b.add_theme_color_override("font_pressed_color", Color("#e6d5b0"))
+	b.add_theme_color_override("font_disabled_color", Color("#7d7462"))
+	if cb.is_valid():
+		b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _setup_bar(bar: ProgressBar, fill: Color, bg: Color = Color("#0b0907")) -> void:
+	bar.show_percentage = false
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.value = 1.0
+	bar.add_theme_stylebox_override("background", _sb(bg, Color("#4a3d28"), 1, 4, 0.0))
+	bar.add_theme_stylebox_override("fill", _sb(fill, Color(0, 0, 0, 0), 0, 3, 0.0))
+
+
+func _fmt_time(sec: float) -> String:
+	var s: int = int(max(0.0, floor(sec)))
+	return "%d:%02d" % [s / 60, s % 60]
+
+
+# ------------------------------------------------------------ построение UI
+func setup(g) -> void:
+	game = g
+	layer = 10
+	root = Control.new()
+	root.position = Vector2.ZERO
+	root.size = Vector2(D.VIEW_W, D.VIEW_H)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_build_hud()
+	_build_shop()
+	_build_overlays()
+	_build_menu()
+
+
+func _build_hud() -> void:
+	hud = Control.new()
+	hud.position = Vector2.ZERO
+	hud.size = Vector2(D.VIEW_W, D.VIEW_H)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(hud)
+
+	# --- верх: волна, босс, тосты ---
+	wave_title = _label(hud, "", Vector2(340, 8), Vector2(600, 30), 22, C_CREAM, HORIZONTAL_ALIGNMENT_CENTER)
+	wave_title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	wave_title.add_theme_constant_override("outline_size", 5)
+	wave_sub = _label(hud, "", Vector2(340, 38), Vector2(600, 20), 13, Color("#d7c9a8"), HORIZONTAL_ALIGNMENT_CENTER)
+	wave_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	wave_sub.add_theme_constant_override("outline_size", 4)
+
+	ready_btn = _button(hud, "В БОЙ!  (Пробел / Enter)", Vector2(500, 64), Vector2(280, 38), 17, Callable(game, "try_start_wave"))
+
+	boss_panel = _panel(hud, Vector2(390, 62), Vector2(500, 54), _sb(Color(0.04, 0.03, 0.02, 0.82), Color("#7a3d2d"), 1, 8, 0.0))
+	boss_name = _label(boss_panel, "", Vector2(8, 2), Vector2(484, 20), 13, Color("#ffb59e"), HORIZONTAL_ALIGNMENT_CENTER)
+	boss_name.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	boss_name.add_theme_constant_override("outline_size", 3)
+	boss_bar = ProgressBar.new()
+	boss_bar.position = Vector2(10, 26)
+	boss_bar.size = Vector2(480, 18)
+	boss_panel.add_child(boss_bar)
+	_setup_bar(boss_bar, Color("#c0392b"), Color("#2a1512"))
+	boss_text = _label(boss_panel, "", Vector2(10, 25), Vector2(480, 20), 11, Color("#ffffff"), HORIZONTAL_ALIGNMENT_CENTER)
+	boss_panel.visible = false
+
+	toasts_box = VBoxContainer.new()
+	toasts_box.position = Vector2(320, 138)
+	toasts_box.size = Vector2(640, 80)
+	toasts_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toasts_box.add_theme_constant_override("separation", 4)
+	hud.add_child(toasts_box)
+
+	# --- нижний HUD (в духе Dota 2) ---
+	var hud_panel := _panel(hud, Vector2(270, 594), Vector2(740, 114), _sb(Color(0.055, 0.045, 0.033, 0.95), Color("#6f5c3a"), 1, 12, 0.0))
+	hud_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	avatar_panel = Panel.new()
+	avatar_panel.position = Vector2(14, 29)
+	avatar_panel.size = Vector2(56, 56)
+	avatar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_panel.add_child(avatar_panel)
+	avatar_label = _label(avatar_panel, "В", Vector2(0, 0), Vector2(56, 56), 28, Color("#fff8e7"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	hero_name = _label(hud_panel, "", Vector2(80, 5), Vector2(250, 21), 16, Color("#f6e3b4"))
+	hero_level = _label(hud_panel, "", Vector2(80, 25), Vector2(250, 16), 11, C_MUTED)
+
+	hp_bar = ProgressBar.new()
+	hp_bar.position = Vector2(80, 46)
+	hp_bar.size = Vector2(250, 17)
+	hud_panel.add_child(hp_bar)
+	_setup_bar(hp_bar, Color("#b8331f"))
+	hp_text = _label(hp_bar, "", Vector2(0, 0), Vector2(250, 17), 11, Color("#ffffff"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	mp_bar = ProgressBar.new()
+	mp_bar.position = Vector2(80, 66)
+	mp_bar.size = Vector2(250, 17)
+	hud_panel.add_child(mp_bar)
+	_setup_bar(mp_bar, Color("#2f55b0"))
+	mp_text = _label(mp_bar, "", Vector2(0, 0), Vector2(250, 17), 11, Color("#ffffff"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	xp_bar = ProgressBar.new()
+	xp_bar.position = Vector2(80, 86)
+	xp_bar.size = Vector2(250, 7)
+	hud_panel.add_child(xp_bar)
+	_setup_bar(xp_bar, Color("#c99a3a"), Color("#191410"))
+
+	stats_label = _label(hud_panel, "", Vector2(80, 94), Vector2(250, 16), 11, Color("#c8b996"))
+
+	var sep := ColorRect.new()
+	sep.position = Vector2(342, 12)
+	sep.size = Vector2(1, 90)
+	sep.color = Color(0.7, 0.59, 0.37, 0.35)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_panel.add_child(sep)
+
+	# слоты способностей
+	var keys := ["Q", "W", "E", "R"]
+	for i in range(4):
+		var x0: float = 356.0 + i * 74.0
+		var box := Control.new()
+		box.position = Vector2(x0, 22)
+		box.size = Vector2(68, 74)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud_panel.add_child(box)
+		var btn := Button.new()
+		btn.position = Vector2(0, 0)
+		btn.size = Vector2(68, 68)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_stylebox_override("normal", _sb(Color("#2a2016"), Color("#8a7044"), 2, 9, 4.0))
+		btn.add_theme_stylebox_override("hover", _sb(Color("#3b2e1e"), Color("#d9b66a"), 2, 9, 4.0))
+		btn.add_theme_stylebox_override("pressed", _sb(Color("#1c150e"), Color("#d9b66a"), 2, 9, 4.0))
+		btn.add_theme_stylebox_override("disabled", _sb(Color("#1d1813"), Color("#4b4030"), 2, 9, 4.0))
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		btn.add_theme_color_override("font_color", Color("#f8ecd2"))
+		btn.add_theme_color_override("font_hover_color", Color("#fff6e0"))
+		btn.add_theme_color_override("font_pressed_color", Color("#ffe3a1"))
+		btn.add_theme_constant_override("line_spacing", -2)
+		box.add_child(btn)
+		btn.pressed.connect(_on_ability_pressed.bind(i))
+		var plus := Button.new()
+		plus.text = "+"
+		plus.position = Vector2(44, -10)
+		plus.size = Vector2(26, 26)
+		plus.focus_mode = Control.FOCUS_NONE
+		plus.add_theme_font_size_override("font_size", 17)
+		plus.add_theme_stylebox_override("normal", _sb(Color("#e0a32e"), Color("#fff3c4"), 2, 13, 0.0))
+		plus.add_theme_stylebox_override("hover", _sb(Color("#ffd060"), Color("#ffffff"), 2, 13, 0.0))
+		plus.add_theme_stylebox_override("pressed", _sb(Color("#9c6a12"), Color("#fff3c4"), 2, 13, 0.0))
+		plus.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		plus.add_theme_color_override("font_color", Color("#2a1a05"))
+		plus.add_theme_color_override("font_hover_color", Color("#2a1a05"))
+		plus.add_theme_color_override("font_pressed_color", Color("#2a1a05"))
+		plus.pressed.connect(_on_plus_pressed.bind(i))
+		box.add_child(plus)
+		ability_boxes.append(box)
+		ability_btns.append(btn)
+		ability_plus.append(plus)
+
+	potion_btn = Button.new()
+	potion_btn.position = Vector2(668, 22)
+	potion_btn.size = Vector2(60, 68)
+	potion_btn.focus_mode = Control.FOCUS_NONE
+	potion_btn.add_theme_font_size_override("font_size", 10)
+	potion_btn.add_theme_stylebox_override("normal", _sb(Color("#2a2016"), Color("#8a7044"), 2, 9, 3.0))
+	potion_btn.add_theme_stylebox_override("hover", _sb(Color("#3b2e1e"), Color("#d9b66a"), 2, 9, 3.0))
+	potion_btn.add_theme_stylebox_override("pressed", _sb(Color("#1c150e"), Color("#d9b66a"), 2, 9, 3.0))
+	potion_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	potion_btn.add_theme_color_override("font_color", Color("#f8ecd2"))
+	potion_btn.pressed.connect(func(): if game.state == "playing" and not game.paused: game.use_potion())
+	hud_panel.add_child(potion_btn)
+
+	# --- правый нижний блок: лавка + золото/убийства/время ---
+	shop_btn = _button(hud, "ЛАВКА  (B)", Vector2(1138, 570), Vector2(128, 30), 13, Callable(self, "toggle_shop"))
+	hud_panel_ref = hud_panel
+
+	gold_label = _res_label(hud, Vector2(1138, 604), "Золото: 0", C_GOLD, 15)
+	kills_label = _res_label(hud, Vector2(1138, 634), "Убито: 0", C_CREAM, 13)
+	time_label = _res_label(hud, Vector2(1138, 664), "Время: 0:00", C_CREAM, 13)
+
+	# --- миникарта слева снизу ---
+	minimap_panel = _panel(hud, Vector2(14, 546), Vector2(226, 158), _sb(Color(0.05, 0.04, 0.03, 0.9), Color("#6f5c3a"), 1, 10, 0.0))
+	minimap = MinimapControl.new()
+	minimap.game = game
+	minimap.position = Vector2(6, 6)
+	minimap.size = Vector2(214, 146)
+	minimap_panel.add_child(minimap)
+
+	# --- оверлей смерти ---
+	death_overlay = Control.new()
+	death_overlay.position = Vector2.ZERO
+	death_overlay.size = Vector2(D.VIEW_W, D.VIEW_H)
+	death_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(death_overlay)
+	var dcol := ColorRect.new()
+	dcol.position = Vector2.ZERO
+	dcol.size = Vector2(D.VIEW_W, D.VIEW_H)
+	dcol.color = Color(0.25, 0.03, 0.02, 0.35)
+	dcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	death_overlay.add_child(dcol)
+	var dtitle := _label(death_overlay, "ВЫ ПОГИБЛИ", Vector2(0, 280), Vector2(1280, 70), 54, Color("#ff6b55"), HORIZONTAL_ALIGNMENT_CENTER)
+	dtitle.add_theme_color_override("font_outline_color", Color(0.23, 0.04, 0.02, 0.9))
+	dtitle.add_theme_constant_override("outline_size", 8)
+	death_sub = _label(death_overlay, "", Vector2(0, 356), Vector2(1280, 30), 20, Color("#f3d9b0"), HORIZONTAL_ALIGNMENT_CENTER)
+	death_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	death_sub.add_theme_constant_override("outline_size", 5)
+	death_overlay.visible = false
+
+
+var hud_panel_ref: Panel
+var death_sub: Label
+
+
+func _res_label(parent: Control, pos: Vector2, text: String, col: Color, fsize: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.position = pos
+	l.size = Vector2(128, 27)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_stylebox_override("normal", _sb(Color(0.055, 0.045, 0.033, 0.85), Color("#5c4b30"), 1, 7, 10.0))
+	parent.add_child(l)
+	return l
+
+
+func _build_shop() -> void:
+	shop_panel = _panel(root, Vector2(966, 152), Vector2(300, 362), _sb(Color(0.055, 0.045, 0.033, 0.96), Color("#6f5c3a"), 1, 10, 0.0))
+	shop_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var title := _label(shop_panel, "ЛАВКА АРЕНЫ", Vector2(12, 6), Vector2(200, 24), 15, Color("#f4d892"))
+	var close_b := _button(shop_panel, "X", Vector2(266, 6), Vector2(26, 24), 12, Callable(self, "close_shop"), false)
+	close_b.focus_mode = Control.FOCUS_NONE
+	close_b.tooltip_text = "Закрыть (Esc)"
+	var y0 := 32.0
+	for g in D.GEAR:
+		var b := Button.new()
+		b.position = Vector2(8, y0)
+		b.size = Vector2(284, 34)
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 11)
+		b.add_theme_stylebox_override("normal", _sb(Color(0.16, 0.13, 0.09, 0.8), Color(0.47, 0.38, 0.24, 0.5), 1, 6, 8.0))
+		b.add_theme_stylebox_override("hover", _sb(Color(0.24, 0.19, 0.12, 0.9), Color("#b08a4a"), 1, 6, 8.0))
+		b.add_theme_stylebox_override("pressed", _sb(Color(0.12, 0.1, 0.07, 0.9), Color("#b08a4a"), 1, 6, 8.0))
+		b.add_theme_stylebox_override("disabled", _sb(Color(0.11, 0.1, 0.085, 0.7), Color(0.3, 0.27, 0.2, 0.5), 1, 6, 8.0))
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		b.add_theme_color_override("font_color", Color("#f5e8cd"))
+		b.add_theme_color_override("font_hover_color", Color("#fff3d6"))
+		b.add_theme_color_override("font_disabled_color", Color("#7d7462"))
+		b.tooltip_text = g.desc
+		b.pressed.connect(_on_shop_item.bind(g.id))
+		shop_panel.add_child(b)
+		shop_buttons.append(b)
+		y0 += 38.0
+	var hint := _label(shop_panel, "Покупки применяются сразу · только в Hideout", Vector2(8, 340), Vector2(284, 16), 10, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	shop_panel.visible = false
+
+
+func _on_shop_item(id: String) -> void:
+	game.buy_gear(id)
+	shop_open_flag = shop_panel.visible
+
+
+func _build_overlays() -> void:
+	# --- пауза ---
+	pause_overlay = Control.new()
+	pause_overlay.position = Vector2.ZERO
+	pause_overlay.size = Vector2(D.VIEW_W, D.VIEW_H)
+	pause_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(pause_overlay)
+	var pcol := ColorRect.new()
+	pcol.position = Vector2.ZERO
+	pcol.size = Vector2(D.VIEW_W, D.VIEW_H)
+	pcol.color = Color(0.02, 0.018, 0.015, 0.74)
+	pcol.mouse_filter = Control.MOUSE_FILTER_STOP
+	pause_overlay.add_child(pcol)
+	var pc := _panel(pause_overlay, Vector2(360, 132), Vector2(560, 456), _sb(Color(0.07, 0.06, 0.045, 0.98), Color("#6f5c3a"), 1, 12, 0.0))
+	pc.mouse_filter = Control.MOUSE_FILTER_STOP
+	var ptitle := _label(pc, "ПАУЗА", Vector2(0, 12), Vector2(560, 56), 42, C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(pc, "Волна остановлена. Можно выдохнуть.", Vector2(0, 64), Vector2(560, 20), 14, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	pause_resume = _button(pc, "ПРОДОЛЖИТЬ  (Esc)", Vector2(70, 94), Vector2(230, 42), 16, _on_pause_resume)
+	pause_menu = _button(pc, "ВЫЙТИ В МЕНЮ", Vector2(310, 94), Vector2(180, 42), 14, _on_pause_menu, false)
+	var controls := "ПКМ — идти / атаковать (в т.ч. бочки); держи ПКМ — герой идёт за курсором\n" \
+		+ "Q W E R — способности (летят в сторону курсора)\n" \
+		+ "+ на кнопке способности — вложить очко умений\n" \
+		+ "F — выпить зелье\n" \
+		+ "B — лавка (только в Hideout)\n" \
+		+ "Пробел / Enter — в Hideout: начать волну; в бою: камера к герою\n" \
+		+ "C — камера к герою\n" \
+		+ "Края экрана — скролл камеры\n" \
+		+ "Клик по миникарте — перенести камеру\n" \
+		+ "Esc — пауза / закрыть лавку"
+	_label(pc, controls, Vector2(34, 156), Vector2(494, 280), 12, C_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	pause_overlay.visible = false
+
+	# --- победа ---
+	victory_overlay = Control.new()
+	victory_overlay.position = Vector2.ZERO
+	victory_overlay.size = Vector2(D.VIEW_W, D.VIEW_H)
+	victory_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(victory_overlay)
+	var vcol := ColorRect.new()
+	vcol.position = Vector2.ZERO
+	vcol.size = Vector2(D.VIEW_W, D.VIEW_H)
+	vcol.color = Color(0.02, 0.015, 0.01, 0.66)
+	vcol.mouse_filter = Control.MOUSE_FILTER_STOP
+	victory_overlay.add_child(vcol)
+	var vc := _panel(victory_overlay, Vector2(380, 180), Vector2(520, 350), _sb(Color(0.07, 0.06, 0.045, 0.98), Color("#6f5c3a"), 1, 12, 0.0))
+	_label(vc, "АРЕНА ПОКОРЕНА!", Vector2(0, 22), Vector2(520, 48), 34, C_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(vc, "Блейдмастер повержен", Vector2(0, 70), Vector2(520, 22), 15, Color("#e7d5ae"), HORIZONTAL_ALIGNMENT_CENTER)
+	victory_stats = _label(vc, "", Vector2(60, 104), Vector2(400, 160), 15, Color("#e7d5ae"), HORIZONTAL_ALIGNMENT_LEFT, true)
+	victory_restart = _button(vc, "ИГРАТЬ СНОВА", Vector2(150, 282), Vector2(220, 46), 18, _on_victory_restart)
+	victory_overlay.visible = false
+
+
+func _build_menu() -> void:
+	menu_overlay = Control.new()
+	menu_overlay.position = Vector2.ZERO
+	menu_overlay.size = Vector2(D.VIEW_W, D.VIEW_H)
+	menu_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(menu_overlay)
+	var bg := ColorRect.new()
+	bg.position = Vector2.ZERO
+	bg.size = Vector2(D.VIEW_W, D.VIEW_H)
+	bg.color = Color(0.045, 0.035, 0.025, 0.98)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	menu_overlay.add_child(bg)
+	var title := _label(menu_overlay, "ЖИЗНЬ НА АРЕНЕ", Vector2(0, 46), Vector2(1280, 70), 54, Color("#f6d68c"), HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", Color(0.23, 0.15, 0.05, 0.9))
+	title.add_theme_constant_override("outline_size", 6)
+	_label(menu_overlay, "прототип · выбери героя и выживи 10 волн", Vector2(0, 114), Vector2(1280, 22), 15, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+
+	var idx := 0
+	for id in D.HEROES.keys():
+		var def: Dictionary = D.HEROES[id]
+		var x0: float = 160.0 + idx * 325.0
+		var card := PanelContainer.new()
+		card.position = Vector2(x0, 152)
+		card.size = Vector2(310, 414)
+		card.custom_minimum_size = Vector2(310, 414)
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		menu_overlay.add_child(card)
+		var mc := MarginContainer.new()
+		mc.add_theme_constant_override("margin_left", 16)
+		mc.add_theme_constant_override("margin_right", 16)
+		mc.add_theme_constant_override("margin_top", 14)
+		mc.add_theme_constant_override("margin_bottom", 12)
+		mc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(mc)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 5)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mc.add_child(vb)
+		# шапка карточки
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 10)
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(head)
+		var av := Panel.new()
+		av.custom_minimum_size = Vector2(48, 48)
+		av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		av.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.15), Color("#c9a55e"), 2, 9, 0.0))
+		head.add_child(av)
+		var avl := _label(av, def.avatar, Vector2(0, 0), Vector2(48, 48), 24, Color("#fff8e7"), HORIZONTAL_ALIGNMENT_CENTER)
+		var hv := VBoxContainer.new()
+		hv.add_theme_constant_override("separation", 0)
+		hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(hv)
+		var nm := _label(hv, def.name, Vector2.ZERO, Vector2(210, 26), 22, Color("#f8e7bd"))
+		nm.custom_minimum_size = Vector2(210, 26)
+		var rl := _label(hv, def.role, Vector2.ZERO, Vector2(210, 18), 12, C_MUTED)
+		rl.custom_minimum_size = Vector2(210, 18)
+		# описание
+		var desc := _label(vb, def.desc, Vector2.ZERO, Vector2(278, 52), 12, Color("#c8bb9f"), HORIZONTAL_ALIGNMENT_LEFT, true)
+		desc.custom_minimum_size = Vector2(278, 52)
+		# статы
+		var st := "HP %d   Урон %d   Броня %.1f   Скор. %d" % [int(def.hp), int(def.dmg), def.armor, int(def.speed)]
+		var stl := _label(vb, st, Vector2.ZERO, Vector2(278, 18), 12, Color("#e6d6b4"))
+		stl.custom_minimum_size = Vector2(278, 18)
+		# способности
+		var keys2 := ["Q", "W", "E", "R"]
+		for i in range(4):
+			var a: Dictionary = D.ABILITIES[def.abilities[i]]
+			var suffix := " (ульта, с 6 ур.)" if a.ult else ""
+			var line: String = "[%s] %s%s — %s" % [keys2[i], a.name, suffix, a.desc]
+			var al := _label(vb, line, Vector2.ZERO, Vector2(278, 40), 10, Color("#a99c81"), HORIZONTAL_ALIGNMENT_LEFT, true)
+			al.custom_minimum_size = Vector2(278, 40)
+		card.gui_input.connect(_on_card_input.bind(id))
+		hero_cards.append(card)
+		idx += 1
+
+	_label(menu_overlay, "ПКМ — идти / атаковать   ·   Q W E R — способности   ·   + — изучать способности   ·   F — зелье   ·   B — лавка (в Hideout)   ·   C — к герою   ·   Esc — пауза", Vector2(0, 580), Vector2(1280, 20), 12, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	menu_start_btn = _button(menu_overlay, "В БОЙ!", Vector2(510, 610), Vector2(260, 52), 22, _on_menu_start)
+	refresh_menu()
+
+
+func _on_card_input(event: InputEvent, id: String) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		game.selected_hero_id = id
+		refresh_menu()
+		if event.double_click:
+			_on_menu_start()
+
+
+func _on_menu_start() -> void:
+	menu_overlay.visible = false
+	game.start_game(game.selected_hero_id)
+
+
+func refresh_menu() -> void:
+	for i in range(hero_cards.size()):
+		var id: String = D.HEROES.keys()[i]
+		var card: PanelContainer = hero_cards[i]
+		var sel: bool = id == game.selected_hero_id
+		var sb := _sb(Color(0.15, 0.12, 0.085, 0.96), Color("#ffd86b") if sel else Color("#5d4b30"), 2 if sel else 2, 14, 0.0)
+		if sel:
+			sb.shadow_color = Color(1.0, 0.8, 0.35, 0.3)
+			sb.shadow_size = 14
+		card.add_theme_stylebox_override("panel", sb)
+
+
+func _on_pause_resume() -> void:
+	game.set_paused(false)
+
+
+func _on_pause_menu() -> void:
+	game.return_to_menu()
+
+
+func _on_victory_restart() -> void:
+	victory_overlay.visible = false
+	game.start_game(game.selected_hero_id)
+
+
+func _on_ability_pressed(slot: int) -> void:
+	if game.state == "playing" and not game.paused and not game.hero.is_empty():
+		game.cast_ability(slot)
+
+
+func _on_plus_pressed(slot: int) -> void:
+	if game.state == "playing" and not game.paused and not game.hero.is_empty():
+		game.learn_ability(slot)
+
+
+# ------------------------------------------------------------ управление оверлеями
+func show_menu() -> void:
+	menu_overlay.visible = true
+	hud.visible = false
+	pause_overlay.visible = false
+	victory_overlay.visible = false
+	refresh_menu()
+
+
+func mouse_over_ui() -> bool:
+	if get_viewport() == null:
+		return false
+	return get_viewport().gui_get_hovered_control() != null
+
+
+func shop_open() -> bool:
+	return shop_panel.visible
+
+
+func toggle_shop() -> void:
+	if game.state != "playing" or game.paused:
+		return
+	if game.loc != "hideout":
+		add_toast("Лавка работает только в Hideout!", "bad", 1400)
+		return
+	shop_panel.visible = not shop_panel.visible
+	shop_open_flag = shop_panel.visible
+
+
+func close_shop() -> void:
+	shop_panel.visible = false
+	shop_open_flag = false
+
+
+func on_pause_changed(paused: bool) -> void:
+	pause_overlay.visible = paused
+
+
+func on_return_to_menu() -> void:
+	pause_overlay.visible = false
+	victory_overlay.visible = false
+	death_overlay.visible = false
+	close_shop()
+	hud.visible = false
+	menu_overlay.visible = true
+	clear_toasts()
+	refresh_menu()
+
+
+func on_game_start() -> void:
+	menu_overlay.visible = false
+	victory_overlay.visible = false
+	pause_overlay.visible = false
+	death_overlay.visible = false
+	hud.visible = true
+	clear_toasts()
+	_last = {}
+	var def: Dictionary = game.hero.def
+	avatar_label.text = def.avatar
+	avatar_panel.add_theme_stylebox_override("panel", _sb(Color(def.color).darkened(0.15), Color("#c9a55e"), 2, 9, 0.0))
+	hero_name.text = def.name
+	on_enter_hideout()
+
+
+func on_enter_hideout() -> void:
+	close_shop()
+	shop_panel.visible = false
+	shop_btn.visible = true
+	ready_btn.visible = true
+	# сразу открываем лавку в Hideout (как в веб-версии)
+	open_shop_auto()
+
+
+func open_shop_auto() -> void:
+	shop_panel.visible = true
+	shop_open_flag = true
+
+
+func on_enter_arena() -> void:
+	close_shop()
+	shop_btn.visible = false
+	ready_btn.visible = false
+
+
+func show_victory() -> void:
+	close_shop()
+	var h: Dictionary = game.hero
+	var rows := [
+		["Волн пройдено", "%d / %d" % [game.wave, D.TOTAL_WAVES]],
+		["Время", _fmt_time(game.elapsed)],
+		["Уровень героя", str(h.level)],
+		["Убито врагов", str(game.total_kills)],
+		["Смертей", str(h.deaths)],
+		["Золота на руках", str(h.gold)],
+	]
+	var s := ""
+	for r in rows:
+		s += "%s:  %s\n" % [r[0], r[1]]
+	victory_stats.text = s
+	victory_overlay.visible = true
+
+
+# ------------------------------------------------------------ тосты
+func add_toast(text: String, cls: String = "", ms: int = 3200) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fsize := 14
+	var col := Color("#fff3d6")
+	var border := Color(0.75, 0.61, 0.35, 0.45)
+	match cls:
+		"big":
+			fsize = 20; col = C_GOLD
+		"boss":
+			fsize = 20; col = Color("#ff9277"); border = Color(0.9, 0.35, 0.24, 0.65)
+		"good":
+			col = Color("#9ff0a4")
+		"bad":
+			col = Color("#ffb0a0")
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_stylebox_override("normal", _sb(Color(0.06, 0.05, 0.035, 0.8), border, 1, 14, 14.0))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(640, 0)
+	l.size = Vector2(640, 0)
+	toasts_box.add_child(l)
+	toasts.append({"node": l, "until": Time.get_ticks_msec() + ms})
+	while toasts.size() > 4:
+		var old = toasts.pop_front()
+		if is_instance_valid(old.node):
+			old.node.queue_free()
+
+
+func clear_toasts() -> void:
+	for t in toasts:
+		if is_instance_valid(t.node):
+			t.node.queue_free()
+	toasts.clear()
+
+
+# ------------------------------------------------------------ обновление каждый кадр
+func refresh() -> void:
+	if game.state == "menu":
+		return
+	# тосты
+	var now_ms := Time.get_ticks_msec()
+	while not toasts.is_empty() and now_ms > toasts[0].until:
+		var t = toasts.pop_front()
+		if is_instance_valid(t.node):
+			t.node.queue_free()
+	for t in toasts:
+		var left: float = float(t.until - now_ms) / 1000.0
+		if is_instance_valid(t.node):
+			t.node.modulate.a = clampf(left / 0.5, 0.0, 1.0)
+
+	if game.state == "playing" or game.state == "victory":
+		var h: Dictionary = game.hero
+		if h.is_empty():
+			return
+		var s: Dictionary = h.stats
+		# --- герой ---
+		hp_bar.value = clampf(h.hp / h.max_hp, 0.0, 1.0)
+		hp_text.text = "%d / %d" % [int(ceil(h.hp)), int(round(h.max_hp))]
+		mp_bar.value = clampf(h.mp / h.max_mp, 0.0, 1.0)
+		mp_text.text = "%d / %d" % [int(floor(h.mp)), int(round(h.max_mp))]
+		xp_bar.value = clampf(h.xp / h.xp_next, 0.0, 1.0)
+		var lvl_txt := "Уровень %d" % h.level
+		if h.deaths > 0:
+			lvl_txt += "  ·  смертей: %d" % h.deaths
+		if h.skill_points > 0:
+			lvl_txt += "  ·  Очки умений: %d" % h.skill_points
+		if _last.get("lvl") != lvl_txt:
+			_last["lvl"] = lvl_txt
+			hero_level.text = lvl_txt
+			hero_level.add_theme_color_override("font_color", C_GOLD if h.skill_points > 0 else C_MUTED)
+		var st := "Урон %d   Броня %.1f" % [int(round(s.dmg)), s.armor]
+		if s.lifesteal > 0.0:
+			st += "   Вампиризм %d%%" % int(round(s.lifesteal * 100.0))
+		if h.buffs.warcry > 0.0:
+			st += "   Клич %dс" % int(ceil(h.buffs.warcry))
+		if h.buffs.fury > 0.0:
+			st += "   Ярость %dс" % int(ceil(h.buffs.fury))
+		if h.buffs.arc_speed > 0.0:
+			st += "   Ускорение %dс" % int(ceil(h.buffs.arc_speed))
+		if _last.get("stats") != st:
+			_last["stats"] = st
+			stats_label.text = st
+
+		# --- ресурсы ---
+		var gold_txt := "Золото: %d" % h.gold
+		if _last.get("gold") != gold_txt:
+			_last["gold"] = gold_txt
+			gold_label.text = gold_txt
+		var kills_txt := "Убито: %d" % h.kills
+		if _last.get("kills") != kills_txt:
+			_last["kills"] = kills_txt
+			kills_label.text = kills_txt
+		var time_txt := "Время: %s" % _fmt_time(game.elapsed)
+		if _last.get("time") != time_txt:
+			_last["time"] = time_txt
+			time_label.text = time_txt
+
+		# --- волна / Hideout ---
+		var w_title := ""
+		var sub := ""
+		if game.loc == "hideout":
+			w_title = "ХИДОУТ" if game.wave == 0 else "ХИДОУТ — ВОЛНА %d / %d" % [game.wave + 1, D.TOTAL_WAVES]
+			if game.next_wave_timer >= 0.0:
+				sub = "Следующая волна через %.1f с · Пробел — в бой досрочно" % max(0.0, game.next_wave_timer)
+			else:
+				sub = "Передышка: закупись в лавке и жми «В бой»"
+		else:
+			w_title = "ВОЛНА %d / %d%s" % [game.wave, D.TOTAL_WAVES, " · БОСС" if game.loc == "boss" else ""]
+			if game.state == "victory":
+				sub = "Арена покорена!"
+			elif game.boss_clear_timer > 0.0:
+				sub = "Босс повержен! Возвращение в Hideout..."
+			else:
+				sub = "Осталось врагов: %d" % ((game.wave_spawns.size() - game.spawn_idx) + game.creeps.size())
+		if _last.get("wtitle") != w_title:
+			_last["wtitle"] = w_title
+			wave_title.text = w_title
+		if _last.get("wsub") != sub:
+			_last["wsub"] = sub
+			wave_sub.text = sub
+		var show_ready: bool = game.loc == "hideout"
+		if ready_btn.visible != show_ready:
+			ready_btn.visible = show_ready
+
+		# --- босс ---
+		var has_boss: bool = game.boss != null and not game.boss.dead and game.loc != "hideout"
+		if boss_panel.visible != has_boss:
+			boss_panel.visible = has_boss
+		if has_boss:
+			var bname := "%s — %s" % [game.boss.name, "ЯРОСТЬ" if game.boss.enraged else "БОСС"]
+			if _last.get("bname") != bname:
+				_last["bname"] = bname
+				boss_name.text = bname
+			boss_bar.value = clampf(game.boss.hp / game.boss.max_hp, 0.0, 1.0)
+			boss_text.text = "%d / %d" % [int(max(0.0, game.boss.hp)), int(game.boss.max_hp)]
+
+		# --- способности ---
+		var keys2 := ["Q", "W", "E", "R"]
+		for i in range(4):
+			var meta: Dictionary = D.ABILITIES[h.def.abilities[i]]
+			var lv: int = h.ability_levels[i]
+			var max_rank: int = D.ability_max_rank(meta)
+			var cd: float = h.cooldowns[i]
+			var learnable: bool = game.can_learn(i)
+			var line2 := ""
+			if lv > 0:
+				line2 = meta.short
+			else:
+				var need: int = D.ability_rank_req(meta, 1)
+				line2 = ("%d ур." % need) if h.level < need else "не изуч."
+			var line3 := ""
+			if lv > 0 and cd > 0.02:
+				line3 = ("%d с" % int(ceil(cd))) if cd >= 3.0 else ("%.1f с" % cd)
+			elif lv > 0:
+				line3 = "%d маны" % int(meta.cost)
+			else:
+				line3 = "%d маны" % int(meta.cost)
+			var txt: String = "%s\n%s\n%s" % [keys2[i], line2, line3]
+			if lv > 0:
+				txt = "%s  р.%d\n%s\n%s" % [keys2[i], lv, line2, line3]
+			var btn: Button = ability_btns[i]
+			if btn.text != txt:
+				btn.text = txt
+			var unlearned: bool = lv <= 0
+			var no_mana: bool = lv > 0 and h.mp < meta.cost
+			var buff_on: bool = lv > 0 and ((h.def.id == "warrior" and i == 1 and h.buffs.warcry > 0.0) or (h.def.id == "warrior" and i == 3 and h.buffs.fury > 0.0) or (h.def.id == "archer" and i == 2 and h.buffs.arc_speed > 0.0))
+			var fcol := Color("#f8ecd2")
+			if unlearned:
+				fcol = Color(0.67, 0.63, 0.55, 0.85)
+			elif no_mana:
+				fcol = Color("#ff8b7a")
+			elif buff_on:
+				fcol = Color("#9ff0a4")
+			if btn.get_theme_color("font_color") != fcol:
+				btn.add_theme_color_override("font_color", fcol)
+			var border := Color("#8a7044")
+			if buff_on:
+				border = Color("#7fe08a")
+			elif no_mana:
+				border = Color("#404a5c")
+			elif unlearned:
+				border = Color("#4f4433")
+			if _last.get("border%d" % i) != border:
+				_last["border%d" % i] = border
+				btn.add_theme_stylebox_override("normal", _sb(Color("#2a2016") if not unlearned else Color("#1f1a14"), border, 2, 9, 4.0))
+			var plus: Button = ability_plus[i]
+			if plus.visible != learnable:
+				plus.visible = learnable
+			var tip: String = "%s [%s] — ранг %d/%d · мана %d · КД %d с%s. %s" % [meta.name, keys2[i], lv, max_rank, int(meta.cost), int(meta.cd), (" · дальность %d" % int(meta.range)) if meta.range > 0.0 else "", meta.desc]
+			if btn.tooltip_text != tip:
+				btn.tooltip_text = tip
+		var pot_txt := "F\nЗелье\nx%d" % h.potions
+		if potion_btn.text != pot_txt:
+			potion_btn.text = pot_txt
+
+		# --- смерть ---
+		var dead_show: bool = h.dead
+		if death_overlay.visible != dead_show:
+			death_overlay.visible = dead_show
+		if dead_show:
+			death_sub.text = "Возрождение через %.1f с" % max(0.0, h.respawn)
+
+		# --- лавка ---
+		if loc_shop_changed():
+			pass
+		for i in range(D.GEAR.size()):
+			var g: Dictionary = D.GEAR[i]
+			var btn2: Button = shop_buttons[i]
+			var n: int = game.gear_count(g.id)
+			var suffix := ""
+			if g.id == "potion":
+				suffix = "  [%d/5]" % n
+			elif n > 0:
+				suffix = "  [x%d]" % n
+			var item_txt: String = "%s — %d з.%s" % [g.name, int(g.price), suffix]
+			if btn2.text != item_txt:
+				btn2.text = item_txt
+			var dis: bool = h.gold < g.price or h.dead or game.loc != "hideout"
+			if g.id == "potion" and n >= g.stack:
+				dis = true
+			if btn2.disabled != dis:
+				btn2.disabled = dis
+
+		# --- миникарта ---
+		minimap.queue_redraw()
+
+
+func loc_shop_changed() -> bool:
+	return false
+
+
+# ============================================================ миникарта
+class MinimapControl extends Control:
+	const D := preload("res://scripts/data.gd")
+	var game
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func _map(kind: String) -> Dictionary:
+		var b: Dictionary = game.bounds()
+		var cw: float = size.x
+		var ch: float = size.y
+		var k: float = min(cw / b.w, ch / b.h)
+		return {"k": k, "ox": (cw - b.w * k) * 0.5, "oy": (ch - b.h * k) * 0.5, "b": b}
+
+	func _draw() -> void:
+		if game == null or game.state == "menu":
+			return
+		var m := _map("all")
+		var k: float = m.k
+		var ox: float = m.ox
+		var oy: float = m.oy
+		var b: Dictionary = m.b
+		var cw: float = size.x
+		var ch: float = size.y
+		draw_rect(Rect2(0, 0, cw, ch), Color("#0b0907"))
+		var inner := Rect2(ox + b.wall * k, oy + b.wall * k, (b.w - 2.0 * b.wall) * k, (b.h - 2.0 * b.wall) * k)
+		var fcol := Color("#3a3128")
+		if game.loc == "boss":
+			fcol = Color("#33261f")
+		elif game.loc == "hideout":
+			fcol = Color("#4a3726")
+		draw_rect(inner, fcol)
+		# стены
+		draw_rect(Rect2(ox + b.wall * 0.5 * k, oy + b.wall * 0.5 * k, (b.w - b.wall) * k, (b.h - b.wall) * k), Color("#17120e"), false, max(2.0, b.wall * k))
+		var c0 := Vector2(ox + b.w * 0.5 * k, oy + b.h * 0.5 * k)
+		if game.loc == "arena":
+			var active: int = D.active_gate_count(min(D.TOTAL_WAVES, game.wave + 1))
+			for i in range(D.GATES.size()):
+				var g: Dictionary = D.GATES[i]
+				var col := Color("#ff8a3c") if i < active else Color(0.63, 0.47, 0.35, 0.35)
+				if g.dir == PI / 2.0:
+					draw_rect(Rect2(ox + (g.x - g.spread) * k, oy + b.wall * k - 2.0, g.spread * 2.0 * k, 4.0), col)
+				else:
+					draw_rect(Rect2(ox + b.wall * k - 2.0, oy + (g.y - g.spread) * k, 4.0, g.spread * 2.0 * k), col)
+			draw_arc(c0, 90.0 * k, 0.0, TAU, 24, Color(0.78, 0.67, 0.43, 0.4), 1.0, true)
+			for br in game.barrels:
+				if not br.dead:
+					draw_rect(Rect2(ox + br.x * k - 1.0, oy + br.y * k - 1.0, 2.4, 2.4), Color("#b98544"))
+		elif game.loc == "boss":
+			var col2 := Color("#b23a2a")
+			if game.boss != null:
+				col2 = Color(game.boss.color)
+			draw_arc(c0, 430.0 * k, 0.0, TAU, 40, Color(col2.r, col2.g, col2.b, 0.7), 1.5, true)
+		else:
+			for p in [[700.0, 232.0, Color("#ff9a3c"), 4.0], [1050.0, 250.0, Color("#ffd86b"), 3.0], [700.0, 692.0, Color("#ffb066"), 4.0]]:
+				draw_circle(Vector2(ox + p[0] * k, oy + p[1] * k), p[3], p[2])
+			draw_circle(Vector2(ox + 1050.0 * k, oy + 250.0 * k), 3.0, Color("#ffd86b"))
+		if game.loc != "hideout":
+			for c in game.creeps:
+				if c.dead:
+					continue
+				var r: float = 5.0 if c.is_boss else 2.4
+				draw_circle(Vector2(ox + c.x * k, oy + c.y * k), r, Color("#ffd86b") if c.is_boss else Color("#ff5a44"))
+				if c.is_boss:
+					draw_arc(Vector2(ox + c.x * k, oy + c.y * k), r + 2.5, 0.0, TAU, 16, Color("#ff3a20"), 1.5, true)
+		if not game.hero.is_empty() and not game.hero.dead:
+			var hp := Vector2(ox + game.hero.x * k, oy + game.hero.y * k)
+			draw_circle(hp, 3.4, Color("#8ff09a"))
+			draw_arc(hp, 3.4, 0.0, TAU, 16, Color("#ffffff"), 1.2, true)
+		# прямоугольник камеры
+		var cam_pos: Vector2 = game.cam_pos
+		var cw2: float = game.cam_w
+		var ch2: float = game.cam_h
+		draw_rect(Rect2(ox + (cam_pos.x - cw2 * 0.5) * k, oy + (cam_pos.y - ch2 * 0.5) * k, cw2 * k, ch2 * k), Color(1, 1, 1, 0.85), false, 1.4)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if game.state != "playing":
+				return
+			var m := _map("all")
+			var wx: float = (event.position.x - m.ox) / m.k
+			var wy: float = (event.position.y - m.oy) / m.k
+			game.focus_cam(Vector2(wx, wy))
